@@ -10,10 +10,8 @@ import {
     build24BitBmp
 } from './image2bin.js';
 
-// Patch offsets & hex signatures from MBR_UEFI_Image_Builder.pas
-const COMP_SIZE_INDEX_1 = 32;
-const COMP_SIZE_INDEX_2 = 37;
-const COMP_SIZE_INDEX_3 = 101;
+// Patch offsets & hex signatures
+const MBR_FILE_SIZE_OFFSET = 506; // 0x1FA (4-byte uint32 right before 0xAA55)
 
 const MBR_CODE_ADDRESS = 0x84D5C;
 const UEFI_BMP_ADDRESS = 0x911FC;
@@ -304,12 +302,12 @@ function renderAndProcessImage() {
 function updateStatsUI() {
     const hasImage = Boolean(state.imageData320x200);
     const inputOverLimit = hasImage && state.sourceSizeBytes > MAXIMUM_IMAGE_SIZE;
-    const mbrAllowed = hasImage && state.mbrFits;
+    const exeAllowed = hasImage && state.mbrFits;
 
     el.btnExportUefi.disabled = !hasImage;
-    el.btnExportMbr.disabled = !mbrAllowed;
-    el.btnExportExe.disabled = !mbrAllowed;
-    el.btnQemu.disabled = !mbrAllowed;
+    el.btnExportMbr.disabled = !hasImage;
+    el.btnExportExe.disabled = !exeAllowed;
+    el.btnQemu.disabled = !hasImage;
 
     if (!hasImage) {
         el.statDimensions.textContent = '—';
@@ -343,16 +341,16 @@ function updateStatsUI() {
     }
 
     el.mbrStatusBanner.classList.remove('hidden');
-    if (mbrAllowed) {
+    if (exeAllowed) {
         el.mbrStatusBanner.className = 'mt-1 p-2.5 rounded text-xs font-sans bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50';
         el.mbrStatusBanner.textContent = 'Ready for MBR, UEFI, EXE export & QEMU preview.';
     } else {
         const reason = inputOverLimit
-            ? `Input file (${kb} KB) exceeds the 100 KB limit for MBR/EXE.`
-            : 'Compressed payload exceeds the 20 KB MBR/EXE limit.';
+            ? `Input file (${kb} KB) exceeds the 100 KB limit for EXE.`
+            : 'Compressed payload exceeds the 20 KB EXE limit.';
         el.mbrStatusBanner.className = 'mt-1 p-2.5 rounded text-xs font-sans bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 flex flex-col gap-1.5';
         el.mbrStatusBanner.innerHTML = `
-            <span>${reason} <strong>Export UEFI</strong> still works with no limits.</span>
+            <span>${reason} <strong>Export UEFI/MBR</strong> still works with no limits.</span>
             <button id="btn-inline-guide" class="self-start underline font-semibold hover:opacity-80">Open Image Preparation Guide →</button>
         `;
         document.getElementById('btn-inline-guide')?.addEventListener('click', () => {
@@ -366,14 +364,8 @@ function validateMbrRequirements() {
         showToast('Please load an image first.', 'error');
         return false;
     }
-    /*if (state.sourceSizeBytes > MAXIMUM_IMAGE_SIZE) {
-        const kb = (state.sourceSizeBytes / 1024).toFixed(1);
-        showToast(`Image is too large (${kb} KB > 100 KB limit). Try making it under 20 KB.`, 'error');
-        openModal(el.guideModal, el.guideModalContent);
-        return false;
-    }*/
     if (!state.mbrFits) {
-        showToast('Failed to compress image under 19,968 bytes for MBR/EXE.', 'error');
+        showToast('Failed to compress image under 19,968 bytes for EXE.', 'error');
         openModal(el.guideModal, el.guideModalContent);
         return false;
     }
@@ -551,23 +543,21 @@ el.btnClearIcon.addEventListener('click', () => {
 
 // ---------------- Builders ----------------
 async function buildMbrBytes() {
-    if (!state.compressedMbr || !state.mbrFits) {
-        throw new Error('Image must compress under 19,968 bytes for MBR.');
+    if (!state.compressedMbr) {
+        throw new Error('No compressed image data.');
     }
 
+    // Pad to at least MAXIMUM_MBR_SIZE, or next 512-byte sector if > MAXIMUM_MBR_SIZE
     const mbrStub = await loadMbrTemplate();
-    const out = new Uint8Array(MAXIMUM_MBR_SIZE); // 20 KB zero-padded
+    const totalSize = Math.max(MAXIMUM_MBR_SIZE, Math.ceil((MBR_SECTOR_SIZE + state.compressedMbr.length) / MBR_SECTOR_SIZE) * MBR_SECTOR_SIZE);
+
+    const out = new Uint8Array(totalSize);
     out.set(mbrStub, 0);
     out.set(state.compressedMbr, MBR_SECTOR_SIZE);
 
-    // Patch compressed image size at offsets 32, 37, 101 (little-endian WORD)
-    const compLen = state.compressedMbr.length;
-    out[COMP_SIZE_INDEX_1] = compLen & 0xFF;
-    out[COMP_SIZE_INDEX_1 + 1] = (compLen >> 8) & 0xFF;
-    out[COMP_SIZE_INDEX_2] = compLen & 0xFF;
-    out[COMP_SIZE_INDEX_2 + 1] = (compLen >> 8) & 0xFF;
-    out[COMP_SIZE_INDEX_3] = compLen & 0xFF;
-    out[COMP_SIZE_INDEX_3 + 1] = (compLen >> 8) & 0xFF;
+    // Patch 32-bit little-endian file_size at offset 506 (0x1FA)
+    const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+    view.setUint32(MBR_FILE_SIZE_OFFSET, state.compressedMbr.length, true);
 
     return out;
 }
@@ -674,13 +664,13 @@ async function buildExeBytes() {
 
 // ---------------- Export Flow (with Educational Warning Modal) ----------------
 function requestExport(type) {
-    if ((type === 'mbr' || type === 'exe') && !validateMbrRequirements()) {
+    if ((type === 'exe') && !validateMbrRequirements()) {
         return;
     }
 
     state.pendingExportType = type;
     if (type === 'mbr') {
-        el.warningTargetFile.textContent = 'Target: CustomMBR.bin (20 KB MBR image)';
+        el.warningTargetFile.textContent = 'Target: CustomMBR.bin (MBR image)';
         el.warningExtraInfo.classList.add('hidden');
     } else if (type === 'uefi') {
         el.warningTargetFile.textContent = 'Target: bootx64.efi (UEFI application)';
@@ -712,7 +702,7 @@ el.btnConfirmExport.addEventListener('click', async () => {
         if (type === 'mbr') {
             const bytes = await buildMbrBytes();
             downloadBlob(bytes, 'CustomMBR.bin');
-            showToast('Exported CustomMBR.bin', 'success');
+            showToast('Exported Cbtn-inline-guideustomMBR.bin', 'success');
         } else if (type === 'uefi') {
             const bytes = await buildUefiBytes();
             downloadBlob(bytes, 'bootx64.efi');
@@ -747,8 +737,6 @@ function stopQemu() {
 }
 
 async function startQemuPreview() {
-    if (!validateMbrRequirements()) return;
-
     const V86Ctor = window.V86 || window.V86Starter;
     if (!V86Ctor) {
         showToast('v86 emulator failed to load from CDN.', 'error');
@@ -773,10 +761,11 @@ async function startQemuPreview() {
     el.qemuStatus.textContent = 'Booting BIOS...';
     openModal(el.qemuModal, el.qemuModalContent);
 
-    // 1.44 MB floppy image (80 tracks * 2 heads * 18 sectors * 512 = 1,474,560 bytes)
-    // Matches `qemu.exe -fda disk.img` in MBR_UEFI_Image_Builder.pas
-    const floppyBuf = new ArrayBuffer(1440 * 1024);
-    new Uint8Array(floppyBuf).set(mbrBytes, 0);
+    // Boot as primary hard disk (hda) so BIOS int 13h AH=42h (LBA) works.
+    // Pad to at least 1 MB so SeaBIOS IDE sees valid disk geometry.
+    const hddSize = Math.max(1024 * 1024, mbrBytes.length);
+    const hddBuf = new ArrayBuffer(hddSize);
+    new Uint8Array(hddBuf).set(mbrBytes, 0);
 
     state.emulator = new V86Ctor({
         wasm_path: `${V86_CDN}/v86.wasm`,
@@ -785,8 +774,7 @@ async function startQemuPreview() {
         screen_container: el.v86ScreenContainer,
         bios: { url: `${BIOS_CDN}/seabios.bin` },
         vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
-        fda: { buffer: floppyBuf },
-        boot_order: 0x312,
+        hda: { buffer: hddBuf },
         disable_keyboard: true,
         disable_mouse: true,
         disable_speaker: true,

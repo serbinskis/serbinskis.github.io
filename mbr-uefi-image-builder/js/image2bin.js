@@ -14,7 +14,7 @@ export function convertImageDataToBin(imageData) {
     const { width, height, data } = imageData;
     const pixelCount = width * height;
 
-    // 1. Count color occurrences
+    // 1. Count unique RGB occurrences
     const colorCounts = new Map();
     const pixelRGBs = new Uint32Array(pixelCount);
 
@@ -29,44 +29,155 @@ export function convertImageDataToBin(imageData) {
     }
 
     const totalUniqueColors = colorCounts.size;
+    let paletteList;
 
-    // 2. Sort descending by frequency and keep top 255 colors
-    const sortedColors = Array.from(colorCounts.entries())
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 255)
-        .map(entry => entry[0]);
+    if (totalUniqueColors <= 255) {
+        paletteList = Array.from(colorCounts.keys()).map((rgb) => [
+            (rgb >> 16) & 0xFF,
+            (rgb >> 8) & 0xFF,
+            rgb & 0xFF
+        ]);
+    } else {
+        // 2. Median Cut quantization to 255 colors
+        const makeBucket = (entries) => {
+            let minR = 255, maxR = 0;
+            let minG = 255, maxG = 0;
+            let minB = 255, maxB = 0;
+            let totalWeight = 0;
 
-    const colorCount = sortedColors.length;
-    const paletteR = new Uint8Array(colorCount);
-    const paletteG = new Uint8Array(colorCount);
-    const paletteB = new Uint8Array(colorCount);
+            for (let i = 0; i < entries.length; i++) {
+                const e = entries[i];
+                if (e.r < minR) minR = e.r;
+                if (e.r > maxR) maxR = e.r;
+                if (e.g < minG) minG = e.g;
+                if (e.g > maxG) maxG = e.g;
+                if (e.b < minB) minB = e.b;
+                if (e.b > maxB) maxB = e.b;
+                totalWeight += e.count;
+            }
 
-    for (let i = 0; i < colorCount; i++) {
-        const rgb = sortedColors[i];
-        paletteR[i] = (rgb >> 16) & 0xFF;
-        paletteG[i] = (rgb >> 8) & 0xFF;
-        paletteB[i] = rgb & 0xFF;
+            const rRange = maxR - minR;
+            const gRange = maxG - minG;
+            const bRange = maxB - minB;
+            const score = entries.length > 1
+                ? Math.max(rRange * 0.9, gRange * 1.0, bRange * 0.75)
+                : -1;
+
+            return { entries, totalWeight, rRange, gRange, bRange, score };
+        };
+
+        const initialEntries = new Array(totalUniqueColors);
+        let idx = 0;
+        for (const [rgb, count] of colorCounts.entries()) {
+            initialEntries[idx++] = {
+                r: (rgb >> 16) & 0xFF,
+                g: (rgb >> 8) & 0xFF,
+                b: rgb & 0xFF,
+                count
+            };
+        }
+
+        const buckets = [makeBucket(initialEntries)];
+
+        while (buckets.length < 255) {
+            let bestIdx = -1;
+            let bestScore = -1;
+            for (let i = 0; i < buckets.length; i++) {
+                if (buckets[i].score > bestScore) {
+                    bestScore = buckets[i].score;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx === -1) break;
+
+            const bucket = buckets[bestIdx];
+            const { entries, totalWeight, rRange, gRange, bRange } = bucket;
+
+            if (gRange >= rRange && gRange >= bRange) {
+                entries.sort((a, b) => a.g - b.g);
+            } else if (rRange >= bRange) {
+                entries.sort((a, b) => a.r - b.r);
+            } else {
+                entries.sort((a, b) => a.b - b.b);
+            }
+
+            const halfWeight = totalWeight / 2;
+            let acc = 0;
+            let splitAt = entries.length - 1;
+            for (let i = 0; i < entries.length - 1; i++) {
+                acc += entries[i].count;
+                if (acc >= halfWeight) {
+                    splitAt = i + 1;
+                    break;
+                }
+            }
+
+            const left = entries.slice(0, splitAt);
+            const right = entries.slice(splitAt);
+            buckets[bestIdx] = makeBucket(left);
+            buckets.push(makeBucket(right));
+        }
+
+        paletteList = buckets.map((bucket) => {
+            let sumR = 0, sumG = 0, sumB = 0;
+            for (let i = 0; i < bucket.entries.length; i++) {
+                const e = bucket.entries[i];
+                sumR += e.r * e.count;
+                sumG += e.g * e.count;
+                sumB += e.b * e.count;
+            }
+            const w = bucket.totalWeight;
+            return [
+                Math.round(sumR / w),
+                Math.round(sumG / w),
+                Math.round(sumB / w)
+            ];
+        });
     }
 
-    // 3. Allocate output stream: 1 + colorCount * 3 + pixelCount
+    // 3. Convert to 6-bit VGA DAC (0..63) and deduplicate identical entries
+    const dacSeen = new Set();
+    const dacR = [];
+    const dacG = [];
+    const dacB = [];
+    const paletteR = [];
+    const paletteG = [];
+    const paletteB = [];
+
+    for (let i = 0; i < paletteList.length; i++) {
+        const dr = Math.min(63, Math.round((paletteList[i][0] * 63) / 255));
+        const dg = Math.min(63, Math.round((paletteList[i][1] * 63) / 255));
+        const db = Math.min(63, Math.round((paletteList[i][2] * 63) / 255));
+        const key = (dr << 12) | (dg << 6) | db;
+
+        if (!dacSeen.has(key)) {
+            dacSeen.add(key);
+            dacR.push(dr);
+            dacG.push(dg);
+            dacB.push(db);
+            // Match actual 8-bit VGA DAC output
+            paletteR.push((dr << 2) | (dr >> 4));
+            paletteG.push((dg << 2) | (dg >> 4));
+            paletteB.push((db << 2) | (db >> 4));
+        }
+    }
+
+    const colorCount = dacR.length;
+
+    // 4. Allocate output stream: 1 + colorCount * 3 + pixelCount
     const out = new Uint8Array(1 + colorCount * 3 + pixelCount);
     let outIdx = 0;
 
-    // Write color table count
     out[outIdx++] = colorCount;
 
-    // Write 6-bit VGA DAC RGB palette values (div 4)
     for (let i = 0; i < colorCount; i++) {
-        out[outIdx++] = paletteR[i] >> 2;
-        out[outIdx++] = paletteG[i] >> 2;
-        out[outIdx++] = paletteB[i] >> 2;
+        out[outIdx++] = dacR[i];
+        out[outIdx++] = dacG[i];
+        out[outIdx++] = dacB[i];
     }
 
-    // 4. Map pixels to nearest palette color (with cache for speed)
+    // 5. Map pixels to nearest VGA color using perceptual (redmean) distance
     const nearestCache = new Map();
-    for (let i = 0; i < colorCount; i++) {
-        nearestCache.set(sortedColors[i], i);
-    }
 
     for (let i = 0; i < pixelCount; i++) {
         const rgb = pixelRGBs[i];
@@ -78,15 +189,22 @@ export function convertImageDataToBin(imageData) {
             const b = rgb & 0xFF;
 
             bestIdx = 0;
-            let bestDistSq = Infinity;
+            let bestDist = Infinity;
 
             for (let c = 0; c < colorCount; c++) {
-                const dr = r - paletteR[c];
-                const dg = g - paletteG[c];
-                const db = b - paletteB[c];
-                const distSq = dr * dr + dg * dg + db * db;
-                if (distSq < bestDistSq) {
-                    bestDistSq = distSq;
+                const pr = paletteR[c];
+                const pg = paletteG[c];
+                const pb = paletteB[c];
+                const rMean = (r + pr) >> 1;
+                const dr = r - pr;
+                const dg = g - pg;
+                const db = b - pb;
+                const dist =
+                    (((512 + rMean) * dr * dr) >> 8) +
+                    4 * dg * dg +
+                    (((767 - rMean) * db * db) >> 8);
+                if (dist < bestDist) {
+                    bestDist = dist;
                     bestIdx = c;
                 }
             }
