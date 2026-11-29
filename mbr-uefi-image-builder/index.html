@@ -160,10 +160,6 @@
                     <span id="stat-dimensions" class="font-semibold text-xs">—</span>
                 </div>
                 <div class="flex justify-between items-center">
-                    <span class="text-gray-500 dark:text-gray-400 text-xs">Input File Size:</span>
-                    <span id="stat-filesize" class="font-semibold text-xs">—</span>
-                </div>
-                <div class="flex justify-between items-center">
                     <span class="text-gray-500 dark:text-gray-400 text-xs">Palette Colors (max 255):</span>
                     <span id="stat-colors" class="font-semibold text-xs">—</span>
                 </div>
@@ -257,7 +253,7 @@
                 <button id="btn-close-guide" class="p-1.5 rounded-lg text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">✕</button>
             </div>
             <p class="text-xs text-gray-600 dark:text-gray-300 mb-3">
-                MBR/EXE mode only has <strong>~19.5 KB</strong> of space after compression and supports at most <strong>255 colors</strong>. Keep input files under <strong>100 KB</strong> (ideally ~20 KB), avoid anti-aliasing/gradients, and do not place too many multi-colored pixels in one area.
+                MBR/EXE mode has limited space after compression and supports at most <strong>255 colors</strong>. Keep input files small, avoid anti-aliasing/gradients, and do not place too many multi-colored pixels in one area.
             </p>
             <div class="overflow-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-black flex items-center justify-center">
                 <img id="guide-image" src="assets/guide.png" alt="MBR Image Preparation Guide" class="max-w-full h-auto">

@@ -1,10 +1,8 @@
 import {
     DEFAULT_IMAGE_WIDTH,
     DEFAULT_IMAGE_HEIGHT,
-    MAXIMUM_IMAGE_SIZE,
     MAXIMUM_MBR_SIZE,
     MBR_SECTOR_SIZE,
-    MAX_COMPRESSED_MBR_PAYLOAD,
     convertImageDataToBin,
     compressBin,
     build24BitBmp
@@ -12,19 +10,16 @@ import {
 
 // Patch offsets & hex signatures
 const MBR_FILE_SIZE_OFFSET = 506; // 0x1FA (4-byte uint32 right before 0xAA55)
+const EXE_MAX_MBR_SIZE = 65536;   // MBRCode: array[0..65535] (64 KB)
+const EXE_MAX_MBR_PAYLOAD = EXE_MAX_MBR_SIZE - MBR_SECTOR_SIZE; // 65,024 bytes
+const EXE_MAX_UEFI_SIZE = 262144; // UEFICode: array[0..262143] (256 KB)
 
-const MBR_CODE_ADDRESS = 0x84D5C;
-const UEFI_BMP_ADDRESS = 0x911FC;
-const ENDING_ADDRESS = 0x7FD28;
-
-const MARKER_MBR = [0x31, 0x32, 0x33, 0x34, 0x35, 0x00, 0x00, 0x00, 0x00];
-const MARKER_UEFI_FULL = [0x42, 0x4D, 0x36, 0xEE, 0x02, 0x00];
-const MARKER_UEFI_SHORT = [0x42, 0x4D, 0x36, 0xEE];
-const MARKER_ENDING = [
-    0x30, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,
-    0x31, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,
-    0x32, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x33
-];
+const MARKER_MBR = [0x31, 0x32, 0x33, 0x34, 0x35, 0x00, 0x00, 0x00, 0x00]; // Hex: 313233343500000000
+const MARKER_UEFI = [0x35, 0x34, 0x33, 0x32, 0x31, 0x00, 0x00, 0x00, 0x00]; // Hex: 353433323100000000
+const MARKER_UEFI_FULL = [0x42, 0x4D, 0x36, 0xEE, 0x02, 0x00]; // Hex: 424D36EE0200
+const MARKER_UEFI_SHORT = [0x42, 0x4D, 0x36, 0xEE]; // Hex: 424D36EE
+// Hex: 30000000FFFFFFFF0100000031000000FFFFFFFF0100000032000000FFFFFFFF0100000033
+const MARKER_ENDING = [0x30, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x31, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x33];
 
 const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
 const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
@@ -79,7 +74,6 @@ const el = {
     endingSelect: document.getElementById('ending-select'),
 
     statDimensions: document.getElementById('stat-dimensions'),
-    statFilesize: document.getElementById('stat-filesize'),
     statColors: document.getElementById('stat-colors'),
     statMbrSize: document.getElementById('stat-mbr-size'),
     statUefiSize: document.getElementById('stat-uefi-size'),
@@ -174,14 +168,6 @@ function closeModal(modal, content) {
 }
 
 // ---------------- Binary Utilities ----------------
-function matchesAt(haystack, offset, needle) {
-    if (offset < 0 || offset + needle.length > haystack.length) return false;
-    for (let i = 0; i < needle.length; i++) {
-        if (haystack[offset + i] !== needle[i]) return false;
-    }
-    return true;
-}
-
 function indexOfBytes(haystack, needle, start = 0) {
     const limit = haystack.length - needle.length;
     const first = needle[0];
@@ -217,11 +203,12 @@ async function loadMbrTemplate() {
     const res = await fetch('assets/CustomMBR.bin');
     if (!res.ok) throw new Error(`Missing assets/CustomMBR.bin (HTTP ${res.status})`);
     const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.length !== MBR_SECTOR_SIZE) {
-        throw new Error(`assets/CustomMBR.bin must be exactly 512 bytes (got ${bytes.length} bytes).`);
+    if (bytes.length < MBR_SECTOR_SIZE) {
+        throw new Error(`assets/CustomMBR.bin must be at least 512 bytes (got ${bytes.length} bytes).`);
     }
-    state.assetsCache.mbrTemplate = bytes;
-    return bytes;
+    const stub = bytes.subarray(0, MBR_SECTOR_SIZE);
+    state.assetsCache.mbrTemplate = stub;
+    return stub;
 }
 
 async function loadEfiTemplate() {
@@ -293,7 +280,7 @@ function renderAndProcessImage() {
     state.paletteCount = paletteCount;
     state.totalUniqueColors = totalUniqueColors;
     state.compressedMbr = compressed;
-    state.mbrFits = Boolean(compressed && compressed.length <= MAX_COMPRESSED_MBR_PAYLOAD);
+    state.mbrFits = Boolean(compressed && compressed.length <= EXE_MAX_MBR_PAYLOAD);
     state.uefiBmp = build24BitBmp(imageData);
 
     updateStatsUI();
@@ -301,7 +288,6 @@ function renderAndProcessImage() {
 
 function updateStatsUI() {
     const hasImage = Boolean(state.imageData320x200);
-    const inputOverLimit = hasImage && state.sourceSizeBytes > MAXIMUM_IMAGE_SIZE;
     const exeAllowed = hasImage && state.mbrFits;
 
     el.btnExportUefi.disabled = !hasImage;
@@ -311,7 +297,6 @@ function updateStatsUI() {
 
     if (!hasImage) {
         el.statDimensions.textContent = '—';
-        el.statFilesize.textContent = '—';
         el.statColors.textContent = '—';
         el.statMbrSize.textContent = '—';
         el.statUefiSize.textContent = '—';
@@ -319,12 +304,7 @@ function updateStatsUI() {
         return;
     }
 
-    const kb = (state.sourceSizeBytes / 1024).toFixed(1);
-
     el.statDimensions.textContent = `${state.sourceWidth}×${state.sourceHeight} → 320×200`;
-    el.statFilesize.textContent = `${kb} KB`;
-    el.statFilesize.className = `font-semibold text-xs ${inputOverLimit ? 'text-red-600 dark:text-red-400' : ''}`;
-
     el.statColors.textContent =
         state.totalUniqueColors > 255
             ? `${state.paletteCount} / 255 (${state.totalUniqueColors} quantized)`
@@ -333,7 +313,7 @@ function updateStatsUI() {
 
     if (state.compressedMbr) {
         const len = state.compressedMbr.length;
-        el.statMbrSize.textContent = `${len.toLocaleString()} / ${MAX_COMPRESSED_MBR_PAYLOAD.toLocaleString()} B`;
+        el.statMbrSize.textContent = `${len.toLocaleString()} / ${EXE_MAX_MBR_PAYLOAD.toLocaleString()} B`;
         el.statMbrSize.className = `font-semibold text-xs ${state.mbrFits ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`;
     } else {
         el.statMbrSize.textContent = 'Compression failed';
@@ -345,9 +325,7 @@ function updateStatsUI() {
         el.mbrStatusBanner.className = 'mt-1 p-2.5 rounded text-xs font-sans bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50';
         el.mbrStatusBanner.textContent = 'Ready for MBR, UEFI, EXE export & QEMU preview.';
     } else {
-        const reason = inputOverLimit
-            ? `Input file (${kb} KB) exceeds the 100 KB limit for EXE.`
-            : 'Compressed payload exceeds the 20 KB EXE limit.';
+        const reason = 'Compressed payload exceeds the 64 KB EXE limit.';
         el.mbrStatusBanner.className = 'mt-1 p-2.5 rounded text-xs font-sans bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 flex flex-col gap-1.5';
         el.mbrStatusBanner.innerHTML = `
             <span>${reason} <strong>Export UEFI/MBR</strong> still works with no limits.</span>
@@ -365,7 +343,7 @@ function validateMbrRequirements() {
         return false;
     }
     if (!state.mbrFits) {
-        showToast('Failed to compress image under 19,968 bytes for EXE.', 'error');
+        showToast(`Failed to compress image under ${EXE_MAX_MBR_PAYLOAD.toLocaleString()} bytes for EXE.`, 'error');
         openModal(el.guideModal, el.guideModalContent);
         return false;
     }
@@ -587,43 +565,43 @@ async function buildUefiBytes() {
 
 async function buildExeBytes() {
     const mbrBytes = await buildMbrBytes();
+    const uefiBytes = await buildUefiBytes();
+
+    if (mbrBytes.length > EXE_MAX_MBR_SIZE) {
+        throw new Error(`MBR image (${mbrBytes.length} B) exceeds 64 KB slot in executable.`);
+    }
+
+    if (uefiBytes.length > EXE_MAX_UEFI_SIZE) {
+        throw new Error(`UEFI image (${uefiBytes.length} B) exceeds 256 KB slot in executable.`);
+    }
+
     const exeTemplate = await loadExeTemplate();
     let out = new Uint8Array(exeTemplate);
 
-    let mbrAddr = MBR_CODE_ADDRESS;
-    if (!matchesAt(out, mbrAddr, MARKER_MBR)) {
-        const found = indexOfBytes(out, MARKER_MBR);
-        if (found !== -1) mbrAddr = found;
+    const mbrAddr = indexOfBytes(out, MARKER_MBR);
+    if (mbrAddr === -1) {
+        throw new Error('Could not locate MBR marker (313233343500000000) in executable.');
     }
 
-    let uefiAddr = UEFI_BMP_ADDRESS;
-    if (!matchesAt(out, uefiAddr, MARKER_UEFI_SHORT)) {
-        const found = indexOfBytes(out, MARKER_UEFI_FULL);
-        if (found !== -1) uefiAddr = found;
-        else {
-            const foundShort = indexOfBytes(out, MARKER_UEFI_SHORT);
-            if (foundShort !== -1) uefiAddr = foundShort;
-        }
+    const uefiAddr = indexOfBytes(out, MARKER_UEFI);
+    if (uefiAddr === -1) {
+        throw new Error('Could not locate UEFI marker (353433323100000000) in executable.');
     }
 
-    let endingAddr = ENDING_ADDRESS;
-    if (!matchesAt(out, endingAddr, MARKER_ENDING)) {
-        const found = indexOfBytes(out, MARKER_ENDING);
-        if (found !== -1) endingAddr = found;
+    const endingAddr = indexOfBytes(out, MARKER_ENDING);
+    if (endingAddr === -1) {
+        throw new Error('Could not locate ending marker in executable.');
     }
 
     if (mbrAddr + mbrBytes.length > out.length) {
-        throw new Error('MBR_CODE_ADDRESS out of bounds in CustomMBR.exe.');
+        throw new Error('MBRCode slot out of bounds in executable.');
     }
-    if (uefiAddr + state.uefiBmp.length > out.length) {
-        throw new Error('UEFI_BMP_ADDRESS out of bounds in CustomMBR.exe.');
-    }
-    if (endingAddr >= out.length) {
-        throw new Error('ENDING_ADDRESS out of bounds in CustomMBR.exe.');
+    if (uefiAddr + uefiBytes.length > out.length) {
+        throw new Error('UEFICode slot out of bounds in executable.');
     }
 
     out.set(mbrBytes, mbrAddr);
-    out.set(state.uefiBmp, uefiAddr);
+    out.set(uefiBytes, uefiAddr);
     out[endingAddr] = el.endingSelect.value.charCodeAt(0);
 
     if (state.customIconBytes) {
@@ -702,7 +680,7 @@ el.btnConfirmExport.addEventListener('click', async () => {
         if (type === 'mbr') {
             const bytes = await buildMbrBytes();
             downloadBlob(bytes, 'CustomMBR.bin');
-            showToast('Exported Cbtn-inline-guideustomMBR.bin', 'success');
+            showToast('Exported CustomMBR.bin', 'success');
         } else if (type === 'uefi') {
             const bytes = await buildUefiBytes();
             downloadBlob(bytes, 'bootx64.efi');

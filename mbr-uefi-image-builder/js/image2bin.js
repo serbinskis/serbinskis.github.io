@@ -1,9 +1,8 @@
 export const DEFAULT_IMAGE_WIDTH = 320;
 export const DEFAULT_IMAGE_HEIGHT = 200;
-export const MAXIMUM_IMAGE_SIZE = 100 * 1024;
-export const MAXIMUM_MBR_SIZE = 20 * 1024;
+export const MAXIMUM_MBR_SIZE = 128 * 512;
 export const MBR_SECTOR_SIZE = 512;
-export const MAX_COMPRESSED_MBR_PAYLOAD = MAXIMUM_MBR_SIZE - MBR_SECTOR_SIZE; // 19,968 bytes
+export const MAX_COMPRESSED_MBR_PAYLOAD = MAXIMUM_MBR_SIZE - MBR_SECTOR_SIZE;
 
 /**
  * Port of ConvertBmp2Bin from image2bin.pas
@@ -14,7 +13,7 @@ export function convertImageDataToBin(imageData) {
     const { width, height, data } = imageData;
     const pixelCount = width * height;
 
-    // 1. Count unique RGB occurrences
+    // Count unique RGB occurrences
     const colorCounts = new Map();
     const pixelRGBs = new Uint32Array(pixelCount);
 
@@ -38,7 +37,7 @@ export function convertImageDataToBin(imageData) {
             rgb & 0xFF
         ]);
     } else {
-        // 2. Median Cut quantization to 255 colors
+        // Median Cut quantization to 255 colors
         const makeBucket = (entries) => {
             let minR = 255, maxR = 0;
             let minG = 255, maxG = 0;
@@ -135,7 +134,7 @@ export function convertImageDataToBin(imageData) {
         });
     }
 
-    // 3. Convert to 6-bit VGA DAC (0..63) and deduplicate identical entries
+    // Convert to 6-bit VGA DAC (0..63) and deduplicate identical entries
     const dacSeen = new Set();
     const dacR = [];
     const dacG = [];
@@ -164,7 +163,7 @@ export function convertImageDataToBin(imageData) {
 
     const colorCount = dacR.length;
 
-    // 4. Allocate output stream: 1 + colorCount * 3 + pixelCount
+    // Allocate output stream: 1 + colorCount * 3 + pixelCount
     const out = new Uint8Array(1 + colorCount * 3 + pixelCount);
     let outIdx = 0;
 
@@ -176,7 +175,7 @@ export function convertImageDataToBin(imageData) {
         out[outIdx++] = dacB[i];
     }
 
-    // 5. Map pixels to nearest VGA color using perceptual (redmean) distance
+    // Map pixels to nearest VGA color using perceptual (redmean) distance
     const nearestCache = new Map();
 
     for (let i = 0; i < pixelCount; i++) {
