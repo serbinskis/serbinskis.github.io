@@ -136,33 +136,131 @@
             text-transform: uppercase;
         }
 
-        /* Video Placeholder */
+        /* Emulator Container */
         .video-container {
             width: 100%;
-            background-color: var(--code-bg);
+            background-color: #000000;
             border: 2px solid var(--text-color);
             display: flex;
-            align-items: center;
-            justify-content: center;
+            flex-direction: column;
             margin-bottom: 2rem;
             position: relative;
         }
 
-        .video-container video {
+        #emu-stage {
             width: 100%;
-            height: 100%;
-            object-fit: contain;
-            background: black;
+            aspect-ratio: 4 / 3;
+            position: relative;
+            overflow: hidden;
+            background: #000000;
         }
 
-        .video-placeholder-text {
-            text-align: center;
+        #screen_container {
+            width: 100%;
+            height: 100%;
+            position: relative;
         }
-        
-        .video-placeholder-text span {
-            display: block;
-            font-size: 3rem;
-            margin-bottom: 1rem;
+
+        /* Prevent global transition from smearing 30fps text frames */
+        #screen_container, #screen_container * {
+            transition: none !important;
+        }
+
+        #vga_text, #vga_text * {
+            white-space: pre !important;
+            font-family: "Consolas", "Liberation Mono", "DejaVu Sans Mono", monospace !important;
+            font-size: 20px !important;
+            line-height: 0.80 !important;
+            letter-spacing: -0.8px !important;
+            -webkit-font-smoothing: none;
+            text-rendering: optimizeSpeed;
+        }
+
+        #vga_text {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform-origin: center center;
+        }
+
+        #vga_text > div {
+            mix-blend-mode: lighten;
+        }
+
+        #screen_container canvas {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform-origin: center center;
+            image-rendering: pixelated;
+        }
+
+        #emu-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.92);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 16px;
+            text-align: center;
+            z-index: 10;
+        }
+
+        #emu-overlay.hidden {
+            display: none;
+        }
+
+        #emu-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 10px;
+            border-top: 1px solid #333333;
+            background: #0a0a0a;
+            color: #ffffff;
+            font-size: 12px;
+            flex-wrap: wrap;
+        }
+
+        .emu-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .video-container button,
+        .video-container select {
+            background: #000000;
+            color: #ffffff;
+            border: 1px solid #ffffff;
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+            padding: 3px 8px;
+            cursor: pointer;
+        }
+
+        .video-container button:hover:not(:disabled) {
+            background: #ffffff;
+            color: #000000;
+        }
+
+        .video-container button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        #boot-btn {
+            font-size: 15px;
+            padding: 12px 20px;
+            border-width: 2px;
         }
 
         /* Content Styling */
@@ -233,17 +331,44 @@
             <span style="font-size: 0.8rem; font-weight: normal;">This project uses best found, but not perfect MIDI. Please lower your volume.</span>
         </div>
 
-        <!-- VIDEO SECTION -->
+        <!-- QEMU / v86 EMULATOR SECTION -->
         <div class="video-container">
-            <video width="100%" height="100%" controls muted preload="metadata">
-                <source src="media/Bad_Apple_MBR.mp4" type="video/mp4">
-                Your browser does not support the video tag.
-            </video>
+            <div id="emu-stage">
+                <div id="screen_container">
+                    <div id="vga_text"></div>
+                    <canvas style="display: none;"></canvas>
+                </div>
+                <div id="emu-overlay">
+                    <button id="boot-btn" type="button">▶ Boot Bad Apple!! MBR</button>
+                    <div id="overlay-msg" style="font-size: 12px; opacity: 0.75;">
+                        Runs in browser via v86 (0.5x speed, muted by default)
+                    </div>
+                </div>
+            </div>
+            <div id="emu-bar">
+                <span id="emu-status">Ready</span>
+                <div class="emu-controls">
+                    <button id="mute-btn" type="button">🔇 Muted</button>
+                    <button id="pause-btn" type="button" disabled>⏸ Pause</button>
+                    <button id="stop-btn" type="button" disabled>⏹ Stop</button>
+                    <button id="restart-btn" type="button" disabled>↻ Restart</button>
+                    <label>Speed:
+                        <select id="speed-select">
+                            <option value="0.25">0.25x</option>
+                            <option value="0.5" selected>0.5x</option>
+                            <option value="0.75">0.75x</option>
+                            <option value="1">1x</option>
+                            <option value="1.5">1.5x</option>
+                            <option value="2">2x</option>
+                        </select>
+                    </label>
+                </div>
+            </div>
         </div>
 
         <article>
             <p>
-                <strong>Bad Apple!! MBR</strong> is a raw assembly project that boots a computer directly into the "Bad Apple!!". No Windows, no Linux, no Operating System—just pure code.
+                <strong>Bad Apple!! MBR</strong> is a raw assembly project that boots a computer directly into the "Bad Apple!!". No Windows, no Linux, no Operating System-just pure code.
             </p>
 
             <h2>How It Works</h2>
@@ -315,6 +440,267 @@ pip install -r requirements.txt
                 localStorage.setItem('theme', 'dark');
             }
         });
+
+        (() => {
+            // Monotonic Clock & Timer Scaling (Default: 0.5x)
+            let speed = 0.5;
+            const origPerfNow = performance.now.bind(performance);
+            let perfRealBase = origPerfNow();
+            let perfVirtBase = perfRealBase;
+            performance.now = () => perfVirtBase + (origPerfNow() - perfRealBase) * speed;
+
+            const origDateNow = Date.now.bind(Date);
+            let dateRealBase = origDateNow();
+            let dateVirtBase = dateRealBase;
+            Date.now = () => Math.floor(dateVirtBase + (origDateNow() - dateRealBase) * speed);
+
+            function setEmulatorSpeed(nextSpeed) {
+                const pNow = origPerfNow();
+                perfVirtBase += (pNow - perfRealBase) * speed;
+                perfRealBase = pNow;
+                const dNow = origDateNow();
+                dateVirtBase += (dNow - dateRealBase) * speed;
+                dateRealBase = dNow;
+                speed = nextSpeed;
+            }
+
+            const origSetTimeout = window.setTimeout.bind(window);
+            window.setTimeout = function(fn, delay = 0, ...args) {
+                if (speed === 1 || typeof fn !== 'function') { return origSetTimeout(fn, delay, ...args); }
+                const scaled = Math.max(0, (Number(delay) || 0) / speed);
+                return origSetTimeout(fn, scaled, ...args);
+            };
+
+            // Master Audio Gain Hook (Muted by default, also silences when paused)
+            let isMuted = true;
+            let isPausedAudio = false;
+            const masterGains = [];
+            const audioCtxs = [];
+
+            function syncAudioGain() {
+                const g = (isMuted || isPausedAudio) ? 0 : 1;
+                for (const mg of masterGains) mg.gain.value = g;
+                if (g === 1) {
+                    for (const ctx of audioCtxs) {
+                        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+                    }
+                }
+            }
+
+            if (window.AudioNode) {
+                const origConnect = AudioNode.prototype.connect;
+                AudioNode.prototype.connect = function(dest, ...rest) {
+                    if (dest && dest.context && dest === dest.context.destination) {
+                        let mg = dest.__masterGain;
+                        if (!mg) {
+                            mg = dest.context.createGain();
+                            mg.gain.value = (isMuted || isPausedAudio) ? 0 : 1;
+                            origConnect.call(mg, dest);
+                            dest.__masterGain = mg;
+                            masterGains.push(mg);
+                            audioCtxs.push(dest.context);
+                        }
+                        return origConnect.call(this, mg, ...rest);
+                    }
+                    return origConnect.call(this, dest, ...rest);
+                };
+            }
+
+            // v86 Emulator Controller
+            const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
+            const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
+            const BOOTLOADER_URLS = [
+                'https://raw.githubusercontent.com/serbinskis/bad-apple-mbr/master/bootloader.img',
+                'https://cdn.jsdelivr.net/gh/serbinskis/bad-apple-mbr@master/bootloader.img'
+            ];
+
+            const stage = document.getElementById('emu-stage');
+            const screenContainer = document.getElementById('screen_container');
+            const textEl = document.getElementById('vga_text');
+            const vgaCanvas = screenContainer.querySelector('canvas');
+            const overlay = document.getElementById('emu-overlay');
+            const overlayMsg = document.getElementById('overlay-msg');
+            const statusEl = document.getElementById('emu-status');
+
+            const bootBtn = document.getElementById('boot-btn');
+            const muteBtn = document.getElementById('mute-btn');
+            const pauseBtn = document.getElementById('pause-btn');
+            const stopBtn = document.getElementById('stop-btn');
+            const restartBtn = document.getElementById('restart-btn');
+            const speedSelect = document.getElementById('speed-select');
+
+            let emulator = null;
+            let cachedBootloader = null;
+            let isPaused = false;
+
+            // Dynamically fits any VGA text (80x25, 80x50, etc.) or graphics resolution to stage
+            function fitScreen() {
+                const vw = stage.clientWidth;
+                const vh = stage.clientHeight;
+                if (!vw || !vh) { return; }
+                const isGfx = vgaCanvas.style.display !== 'none';
+                const target = isGfx ? vgaCanvas : textEl;
+                const w = isGfx ? vgaCanvas.width : textEl.offsetWidth;
+                const h = isGfx ? vgaCanvas.height : textEl.offsetHeight;
+                if (!w || !h) { return; }
+                target.style.transform = `translate(-50%, -50%) scale(${vw / w}, ${vh / h})`;
+            }
+
+            new ResizeObserver(fitScreen).observe(stage);
+            new ResizeObserver(fitScreen).observe(textEl);
+            setInterval(fitScreen, 250);
+
+            function loadScript(src) {
+                return new Promise((resolve, reject) => {
+                    if (window.V86 || window.V86Starter) { return resolve(); }
+                    const s = document.createElement('script');
+                    s.src = src;
+                    s.onload = resolve;
+                    s.onerror = () => reject(new Error('Failed to load ' + src));
+                    document.head.appendChild(s);
+                });
+            }
+
+            async function fetchBootloader() {
+                if (cachedBootloader) { return cachedBootloader.slice(0); }
+                for (const url of BOOTLOADER_URLS) {
+                    try {
+                        const res = await fetch(url);
+                        if (res.ok) {
+                            cachedBootloader = await res.arrayBuffer();
+                            return cachedBootloader.slice(0);
+                        }
+                    } catch (_) {}
+                }
+                throw new Error('Failed to fetch bootloader.img from GitHub/CDN.');
+            }
+
+            function setControlsEnabled(enabled) {
+                pauseBtn.disabled = !enabled;
+                stopBtn.disabled = !enabled;
+                restartBtn.disabled = !enabled;
+            }
+
+            async function boot() {
+                bootBtn.disabled = true;
+                statusEl.textContent = 'Loading...';
+                overlayMsg.textContent = 'Fetching libv86.js & bootloader.img...';
+
+                try {
+                    const [, imgBuf] = await Promise.all([
+                        loadScript(V86_CDN + '/libv86.js'),
+                        fetchBootloader()
+                    ]);
+
+                    if (emulator) {
+                        try { emulator.stop(); emulator.destroy(); } catch (_) {}
+                        emulator = null;
+                    }
+
+                    textEl.innerHTML = '';
+                    vgaCanvas.style.display = 'none';
+                    isPaused = false;
+                    isPausedAudio = false;
+                    syncAudioGain();
+                    pauseBtn.textContent = '⏸ Pause';
+
+                    const V86Ctor = window.V86 || window.V86Starter;
+                    emulator = new V86Ctor({
+                        wasm_path: V86_CDN + '/v86.wasm',
+                        memory_size: 16 * 1024 * 1024,
+                        vga_memory_size: 4 * 1024 * 1024,
+                        screen_container: screenContainer,
+                        bios: { url: BIOS_CDN + '/seabios.bin' },
+                        vga_bios: { url: BIOS_CDN + '/vgabios.bin' },
+                        hda: { buffer: imgBuf },
+                        boot_order: 0x132,
+                        disable_keyboard: true,
+                        disable_mouse: true,
+                        disable_speaker: false,
+                        autostart: true
+                    });
+
+                    emulator.add_listener('emulator-ready', () => {
+                        overlay.classList.add('hidden');
+                        setControlsEnabled(true);
+                        statusEl.textContent = 'Running @ ' + speedSelect.value + 'x';
+                        fitScreen();
+                    });
+
+                    emulator.add_listener('screen-set-mode', fitScreen);
+                    emulator.add_listener('screen-set-size-text', fitScreen);
+                    emulator.add_listener('screen-set-size-graphical', fitScreen);
+                } catch (err) {
+                    bootBtn.disabled = false;
+                    setControlsEnabled(false);
+                    statusEl.textContent = 'Error';
+                    overlayMsg.textContent = err.message;
+                }
+            }
+
+            bootBtn.addEventListener('click', boot);
+
+            muteBtn.addEventListener('click', () => {
+                isMuted = !isMuted;
+                syncAudioGain();
+                muteBtn.textContent = isMuted ? '🔇 Muted' : '🔊 Sound';
+            });
+
+            pauseBtn.addEventListener('click', () => {
+                if (!emulator) { return; }
+                isPaused = !isPaused;
+                if (isPaused) {
+                    emulator.stop();
+                    isPausedAudio = true;
+                    syncAudioGain();
+                    pauseBtn.textContent = '▶ Resume';
+                    statusEl.textContent = 'Paused @ ' + speedSelect.value + 'x';
+                } else {
+                    isPausedAudio = false;
+                    syncAudioGain();
+                    emulator.run();
+                    pauseBtn.textContent = '⏸ Pause';
+                    statusEl.textContent = 'Running @ ' + speedSelect.value + 'x';
+                }
+            });
+
+            stopBtn.addEventListener('click', () => {
+                if (emulator) {
+                    try { emulator.stop(); emulator.destroy(); } catch (_) {}
+                    emulator = null;
+                }
+                isPaused = false;
+                isPausedAudio = false;
+                syncAudioGain();
+                pauseBtn.textContent = '⏸ Pause';
+                setControlsEnabled(false);
+                bootBtn.disabled = false;
+                textEl.innerHTML = '';
+                vgaCanvas.style.display = 'none';
+                overlayMsg.textContent = 'Stopped - click Boot to start again';
+                overlay.classList.remove('hidden');
+                statusEl.textContent = 'Stopped';
+            });
+
+            restartBtn.addEventListener('click', () => {
+                if (!emulator) { return; }
+                if (isPaused) {
+                    isPaused = false;
+                    isPausedAudio = false;
+                    syncAudioGain();
+                    pauseBtn.textContent = '⏸ Pause';
+                    emulator.run();
+                }
+                emulator.restart();
+                statusEl.textContent = 'Running @ ' + speedSelect.value + 'x';
+            });
+
+            speedSelect.addEventListener('change', () => {
+                const val = parseFloat(speedSelect.value);
+                setEmulatorSpeed(val);
+                if (emulator) { statusEl.textContent = (isPaused ? 'Paused @ ' : 'Running @ ') + val + 'x'; }
+            });
+        })();
     </script>
 </body>
 </html>
