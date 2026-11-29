@@ -304,7 +304,7 @@ function renderAndProcessImage() {
 function updateStatsUI() {
     const hasImage = Boolean(state.imageData320x200);
     const inputOverLimit = hasImage && state.sourceSizeBytes > MAXIMUM_IMAGE_SIZE;
-    const mbrAllowed = hasImage && !inputOverLimit && state.mbrFits;
+    const mbrAllowed = hasImage && state.mbrFits;
 
     el.btnExportUefi.disabled = !hasImage;
     el.btnExportMbr.disabled = !mbrAllowed;
