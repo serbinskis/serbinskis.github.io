@@ -325,7 +325,7 @@ function updateStatsUI() {
         el.mbrStatusBanner.className = 'mt-1 p-2.5 rounded text-xs font-sans bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50';
         el.mbrStatusBanner.textContent = 'Ready for MBR, UEFI, EXE export & QEMU preview.';
     } else {
-        const reason = 'Compressed payload exceeds the 64 KB EXE limit.';
+        const reason = 'Compressed payload exceeds the size limit.';
         el.mbrStatusBanner.className = 'mt-1 p-2.5 rounded text-xs font-sans bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 flex flex-col gap-1.5';
         el.mbrStatusBanner.innerHTML = `
             <span>${reason} <strong>Export UEFI/MBR</strong> still works with no limits.</span>
