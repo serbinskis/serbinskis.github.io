@@ -166,12 +166,21 @@
             transition: none !important;
         }
 
+        @font-face {
+            font-family: "Perfect DOS VGA 437 Win";
+            src: url("https://cdn.jsdelivr.net/gh/spartrekus/8bits-fonts@master/Perfect%20DOS%20VGA%20437%20Win.ttf") format("truetype");
+            font-display: swap;
+        }
+
         #vga_text, #vga_text * {
             white-space: pre !important;
-            font-family: "Consolas", "Liberation Mono", "DejaVu Sans Mono", monospace !important;
-            font-size: 20px !important;
-            line-height: 0.80 !important;
+            font-family: "Perfect DOS VGA 437 Win", "Consolas", "Liberation Mono", monospace !important;
+            font-size: 16px !important;
+            line-height: 0.90 !important;
             letter-spacing: -0.8px !important;
+            font-variant-ligatures: none !important;
+            -webkit-text-size-adjust: 100% !important;
+            text-size-adjust: 100% !important;
             -webkit-font-smoothing: none;
             text-rendering: optimizeSpeed;
         }
@@ -180,6 +189,9 @@
             position: absolute;
             left: 50%;
             top: 50%;
+            width: max-content !important;
+            max-width: none !important;
+            max-height: 999999px;
             transform-origin: center center;
         }
 
