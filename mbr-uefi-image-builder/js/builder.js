@@ -366,12 +366,12 @@ function validateMbrRequirements() {
         showToast('Please load an image first.', 'error');
         return false;
     }
-    if (state.sourceSizeBytes > MAXIMUM_IMAGE_SIZE) {
+    /*if (state.sourceSizeBytes > MAXIMUM_IMAGE_SIZE) {
         const kb = (state.sourceSizeBytes / 1024).toFixed(1);
         showToast(`Image is too large (${kb} KB > 100 KB limit). Try making it under 20 KB.`, 'error');
         openModal(el.guideModal, el.guideModalContent);
         return false;
-    }
+    }*/
     if (!state.mbrFits) {
         showToast('Failed to compress image under 19,968 bytes for MBR/EXE.', 'error');
         openModal(el.guideModal, el.guideModalContent);
