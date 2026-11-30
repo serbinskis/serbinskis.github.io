@@ -1,0 +1,2054 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GIF to BIOS/MBR Builder (NASM + v86)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8m-4-4v4'/><rect x='6' y='7' width='3' height='3' fill='%233b82f6'/><rect x='11' y='7' width='3' height='3' fill='%2310b981'/><rect x='16' y='7' width='2' height='6' fill='%23f59e0b'/></svg>" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
+  <script src="https://cdn.jsdelivr.net/npm/omggif@1.0.10/omggif.min.js"></script>
+  <style>
+    @font-face {
+      font-family: "Perfect DOS VGA 437 Win";
+      src: url("https://cdn.jsdelivr.net/gh/spartrekus/8bits-fonts@master/Perfect%20DOS%20VGA%20437%20Win.ttf") format("truetype");
+      font-display: swap;
+    }
+    .pixelated { image-rendering: pixelated; image-rendering: crisp-edges; }
+    #emu-stage {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      position: relative;
+      overflow: hidden;
+      background: #000;
+    }
+    #v86-screen-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    #vga_text, #vga_text * {
+      white-space: pre !important;
+      font-family: "Perfect DOS VGA 437 Win", "Consolas", "Liberation Mono", monospace !important;
+      font-size: 16px !important;
+      line-height: 0.90 !important;
+      letter-spacing: -0.8px !important;
+      font-variant-ligatures: none !important;
+      -webkit-font-smoothing: none;
+      text-rendering: optimizeSpeed;
+    }
+    #vga_text {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max-content !important;
+      max-width: none !important;
+      transform-origin: center center;
+    }
+    #v86-screen-container canvas {
+      position: absolute;
+      inset: 0;
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain;
+      transform: none !important;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      background: #000;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans p-4">
+  <div class="max-w-[1550px] mx-auto flex flex-col gap-4">
+    <header class="bg-slate-900 border border-slate-800 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight text-blue-400">GIF → 16-bit Real-Mode MBR / Text / VBE Builder</h1>
+        <p class="text-xs text-slate-400">
+          Per-frame GIF delays, RAM backbuffer + VSync blit, color limit &amp; Median Cut / Greedy palette, async yielding, real NASM-Wasm, and v86 playback.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-demo-gif" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Load Demo GIF</button>
+        <button id="btn-browse-gif" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500">Upload .GIF</button>
+        <input id="gif-input" type="file" accept=".gif,image/gif" class="hidden" />
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <!-- Left: Quantized Preview & Settings -->
+      <div class="xl:col-span-5 flex flex-col gap-4">
+        <div id="drop-zone" class="bg-slate-900 border-2 border-dashed border-slate-700 hover:border-blue-500 rounded-xl p-4 flex flex-col gap-3 transition-colors">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span class="font-semibold text-slate-200">Quantized Preview (Target Mode)</span>
+            <span id="gif-meta" class="font-mono">No GIF loaded</span>
+          </div>
+          <div class="bg-black rounded-lg border border-slate-800 flex items-center justify-center min-h-[240px] overflow-hidden p-2">
+            <canvas id="preview-canvas" width="320" height="200" class="max-w-full max-h-[300px] object-contain pixelated"></canvas>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <button id="btn-prev-toggle" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 font-semibold">Pause</button>
+              <span id="frame-indicator" class="font-mono text-slate-400">Frame 0 / 0</span>
+            </div>
+            <span id="pal-info" class="font-mono text-slate-400">-</span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-3 text-xs">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">BIOS Video / Text Mode</label>
+              <select id="opt-mode" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono">
+                <optgroup label="VGA Text Modes (Low-Res)">
+                  <option value="TEXT_80x100">Text 80×50 Half-Block (80×100, 16c)</option>
+                  <option value="TEXT_80x50">Text 80×50 Full-Block (80×50, 16c)</option>
+                  <option value="TEXT_80x50_25">Text 80×25 Half-Block (80×50, 16c)</option>
+                  <option value="TEXT_40x50">Text 40×25 Half-Block (40×50, 16c)</option>
+                </optgroup>
+                <optgroup label="Standard VGA Graphics">
+                  <option value="0x0013" selected>0x13 - 320×200 (256c Linear)</option>
+                  <option value="0x0012">0x12 - 640×480 (16c Planar)</option>
+                  <option value="0x000D">0x0D - 320×200 (16c Planar)</option>
+                  <option value="0x0011">0x11 - 640×480 (2c Mono)</option>
+                </optgroup>
+                <optgroup label="VESA VBE Graphics">
+                  <option value="0x0101">0x101 - 640×480 (256c VBE)</option>
+                  <option value="0x0103">0x103 - 800×600 (256c VBE)</option>
+                  <option value="0x0105">0x105 - 1024×768 (256c VBE)</option>
+                  <option value="0x010E">0x10E - 320×200 (16-bit RGB565)</option>
+                  <option value="0x0111">0x111 - 640×480 (16-bit RGB565)</option>
+                  <option value="0x0114">0x114 - 800×600 (16-bit RGB565)</option>
+                  <option value="0x0112">0x112 - 640×480 (24-bit RGB888)</option>
+                  <option value="0x0115">0x115 - 800×600 (24-bit RGB888)</option>
+                </optgroup>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Fit &amp; Scaling</label>
+              <div class="flex gap-2">
+                <select id="opt-fit" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
+                  <option value="contain" selected>Contain (Bars)</option>
+                  <option value="cover">Cover (Crop)</option>
+                  <option value="stretch">Stretch</option>
+                </select>
+                <label class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-lg px-2.5 cursor-pointer">
+                  <input id="opt-crisp" type="checkbox" checked class="accent-blue-500" />
+                  <span>Crisp</span>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Palette Algorithm &amp; Max Colors</label>
+              <div class="flex gap-2">
+                <select id="opt-pal-algo" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
+                  <option value="median" selected>Median Cut</option>
+                  <option value="greedy">Greedy (Most Frequent)</option>
+                </select>
+                <input id="opt-max-colors" type="number" min="2" max="256" placeholder="Auto" title="Limit colors (e.g. 2, 10, 100). Leave blank for mode max." class="w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+              </div>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Palette Scope &amp; Dithering</label>
+              <div class="flex gap-2">
+                <select id="opt-palmode" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
+                  <option value="global" selected>Global Palette</option>
+                  <option value="frame">Per-Frame</option>
+                </select>
+                <select id="opt-dither" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
+                  <option value="bayer" selected>Ordered 4×4</option>
+                  <option value="fs">Floyd-Steinberg</option>
+                  <option value="none">No Dither</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Baked Speed / 0-Delay Fallback</label>
+              <div class="flex gap-2">
+                <select id="opt-speed" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
+                  <option value="0.5">0.5× Slower</option>
+                  <option value="1" selected>1.0× GIF Native</option>
+                  <option value="1.5">1.5× Faster</option>
+                  <option value="2">2.0× Faster</option>
+                </select>
+                <input id="opt-fallback-ms" type="number" min="10" max="2000" value="100" title="Fallback ms when frame delay < 20ms" class="w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+              </div>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Yield Every N Frames / NASM</label>
+              <div class="flex gap-2">
+                <input id="opt-yield-n" type="number" min="1" max="50" value="2" title="Yield to browser UI every N frames so long GIFs don't hang the tab" class="w-16 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+                <select id="opt-nasm-src" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-lg p-2">
+                  <option value="https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm" selected>GitHub CDN (WorkbenchNP2)</option>
+                  <option value=".">Local (./nasm.js)</option>
+                  <option value="custom">Custom URL...</option>
+                </select>
+              </div>
+              <input id="opt-nasm-custom" type="text" placeholder="https://.../nasm-folder" class="hidden mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg p-1.5 font-mono" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-slate-300">
+            <label class="flex items-center gap-2 cursor-pointer" title="Uses RAM backbuffer + VSync rep movsw for modes <= 480 KB, and blanks 0x3C0 bit 5 on Frame 0 for > 480 KB VBE modes">
+              <input id="opt-noscan" type="checkbox" checked class="accent-blue-500" />
+              <span>Anti-Scanline Drawing (RAM Backbuffer / VSync + Frame-0 VBE Blank)</span>
+            </label>
+          </div>
+
+          <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
+            <button id="btn-compile-boot" disabled class="flex-1 min-w-[170px] py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-sm disabled:opacity-40" title="Compiles already-encoded frames.bin with NASM and boots in v86 (no re-encoding)">
+              ▶ Compile &amp; Boot (Encoded)
+            </button>
+            <button id="btn-encode-only" class="py-2.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 font-semibold disabled:opacity-50">
+              Re-Encode
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: v86 Emulator + Progress + Stats + ASM/Downloads -->
+      <div class="xl:col-span-7 flex flex-col gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-sm">v86 x86 Emulator (SeaBIOS + VGABIOS)</span>
+              <span id="emu-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">Idle</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-dl-img" disabled class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40">Download gif_mbr.img</button>
+              <button id="btn-dl-asm" disabled class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40">boot.asm</button>
+              <button id="btn-dl-bin" disabled class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40">frames.bin</button>
+            </div>
+          </div>
+
+          <div class="border border-slate-800 rounded-lg overflow-hidden bg-black">
+            <div id="emu-stage">
+              <div id="v86-screen-container">
+                <div id="vga_text"></div>
+                <canvas style="display:none"></canvas>
+              </div>
+              <div id="emu-overlay" class="absolute inset-0 bg-black/90 flex flex-col items-center justify-center gap-2 p-6 text-center z-10">
+                <div class="text-sm font-bold text-slate-100">Emulator Idle - Ready to Boot</div>
+                <div id="overlay-msg" class="text-xs text-slate-400 max-w-md">
+                  Your GIF is automatically encoded on load. Press <span class="text-emerald-400 font-semibold">▶ Compile &amp; Boot (Encoded)</span> to assemble with NASM-Wasm and run inside v86.
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-950 border-t border-slate-800 text-xs">
+              <span id="emu-status" class="font-mono text-slate-400">Ready</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="pause-btn" disabled class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40 font-semibold">⏸ Pause</button>
+                <button id="stop-btn" disabled class="px-2.5 py-1 rounded bg-rose-900/60 hover:bg-rose-800/70 border border-rose-700/60 disabled:opacity-40 font-semibold">⏹ Stop</button>
+                <button id="restart-btn" disabled class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40 font-semibold">↻ Restart</button>
+                <label class="flex items-center gap-1.5 text-slate-300">
+                  <span>Emu Speed:</span>
+                  <select id="emu-speed" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono">
+                    <option value="0.25">0.25x</option>
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2x</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex flex-col gap-1.5">
+            <div class="flex justify-between items-center text-[11px] font-mono">
+              <span id="prog-label" class="text-slate-300">Idle</span>
+              <span id="prog-pct" class="text-blue-400 font-bold">0%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="prog-bar" class="h-full bg-blue-500 transition-all duration-100" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">RAW PIXELS</div>
+              <div id="stat-raw" class="font-bold">-</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">COMPRESSED DATA</div>
+              <div id="stat-comp" class="font-bold text-emerald-400">-</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">BOOT CODE / SECTORS</div>
+              <div id="stat-boot" class="font-bold">-</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">FRAMES / LOOP</div>
+              <div id="stat-frames" class="font-bold">-</div>
+            </div>
+          </div>
+
+          <div id="status-log" class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs font-mono text-emerald-400 whitespace-pre-wrap max-h-28 overflow-auto">Ready.</div>
+
+          <details class="bg-slate-950 border border-slate-800 rounded-lg">
+            <summary class="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-300 select-none">Inspect Generated NASM Source (boot.asm)</summary>
+            <pre id="asm-preview" class="p-3 text-[11px] leading-relaxed font-mono text-slate-300 max-h-72 overflow-auto border-t border-slate-800"></pre>
+          </details>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const rawSetTimeout = window.setTimeout.bind(window);
+    const rawClearTimeout = window.clearTimeout.bind(window);
+    const yieldFrame = () => new Promise((r) => rawSetTimeout(r, 0));
+
+    // Monotonic Clock & Timer Scaling for v86 Emulator Speed
+    let emuSpeed = 1.0;
+    const origPerfNow = performance.now.bind(performance);
+    let perfRealBase = origPerfNow();
+    let perfVirtBase = perfRealBase;
+    performance.now = () => perfVirtBase + (origPerfNow() - perfRealBase) * emuSpeed;
+
+    const origDateNow = Date.now.bind(Date);
+    let dateRealBase = origDateNow();
+    let dateVirtBase = dateRealBase;
+    Date.now = () => Math.floor(dateVirtBase + (origDateNow() - dateRealBase) * emuSpeed);
+
+    function setEmuClockSpeed(nextSpeed) {
+      const pNow = origPerfNow();
+      perfVirtBase += (pNow - perfRealBase) * emuSpeed;
+      perfRealBase = pNow;
+      const dNow = origDateNow();
+      dateVirtBase += (dNow - dateRealBase) * emuSpeed;
+      dateRealBase = dNow;
+      emuSpeed = nextSpeed;
+    }
+
+    window.setTimeout = function (fn, delay = 0, ...args) {
+      if (emuSpeed === 1 || typeof fn !== "function") return rawSetTimeout(fn, delay, ...args);
+      const scaled = Math.max(0, (Number(delay) || 0) / emuSpeed);
+      return rawSetTimeout(fn, scaled, ...args);
+    };
+
+    const V86_CDN = "https://cdn.jsdelivr.net/npm/v86@0.5.472/build";
+    const BIOS_CDN = "https://cdn.jsdelivr.net/gh/copy/v86@master/bios";
+
+    const MODES = {
+      "TEXT_80x100": {
+        code: 0x0003, w: 80, h: 100, cols: 80, rows: 50, font8x8: 1, textHalf: 1, fillWord: 0x00DC,
+        isText: 1, isVbe: 0, isBanked: 0, isPlanar: 0, needEga: 1, bpp: 1, planes: 1, colors: 16,
+        canBackbuf: 1, vramBytes: 8000, aspect: "4 / 3"
+      },
+      "TEXT_80x50": {
+        code: 0x0003, w: 80, h: 50, cols: 80, rows: 50, font8x8: 1, textHalf: 0, fillWord: 0x00DB,
+        isText: 1, isVbe: 0, isBanked: 0, isPlanar: 0, needEga: 1, bpp: 1, planes: 1, colors: 16,
+        canBackbuf: 1, vramBytes: 8000, aspect: "4 / 3"
+      },
+      "TEXT_80x50_25": {
+        code: 0x0003, w: 80, h: 50, cols: 80, rows: 25, font8x8: 0, textHalf: 1, fillWord: 0x00DC,
+        isText: 1, isVbe: 0, isBanked: 0, isPlanar: 0, needEga: 1, bpp: 1, planes: 1, colors: 16,
+        canBackbuf: 1, vramBytes: 4000, aspect: "4 / 3"
+      },
+      "TEXT_40x50": {
+        code: 0x0001, w: 40, h: 50, cols: 40, rows: 25, font8x8: 0, textHalf: 1, fillWord: 0x00DC,
+        isText: 1, isVbe: 0, isBanked: 0, isPlanar: 0, needEga: 1, bpp: 1, planes: 1, colors: 16,
+        canBackbuf: 1, vramBytes: 2000, aspect: "4 / 3"
+      },
+      "0x0013": {
+        code: 0x0013, w: 320, h: 200, isText: 0, isVbe: 0, isBanked: 0, isPlanar: 0, needEga: 0,
+        bpp: 1, planes: 1, colors: 256, canBackbuf: 1, vramBytes: 64000, aspect: "16 / 10"
+      },
+      "0x0012": {
+        code: 0x0012, w: 640, h: 480, isText: 0, isVbe: 0, isBanked: 0, isPlanar: 1, needEga: 1,
+        bpp: 1, planes: 4, colors: 16, canBackbuf: 1, vramBytes: 38400, aspect: "4 / 3"
+      },
+      "0x000D": {
+        code: 0x000D, w: 320, h: 200, isText: 0, isVbe: 0, isBanked: 0, isPlanar: 1, needEga: 1,
+        bpp: 1, planes: 4, colors: 16, canBackbuf: 1, vramBytes: 8000, aspect: "16 / 10"
+      },
+      "0x0011": {
+        code: 0x0011, w: 640, h: 480, isText: 0, isVbe: 0, isBanked: 0, isPlanar: 0, needEga: 1,
+        bpp: 1, planes: 1, colors: 2, canBackbuf: 1, vramBytes: 38400, aspect: "4 / 3"
+      },
+      "0x0101": {
+        code: 0x0101, w: 640, h: 480, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 1, planes: 1, colors: 256, canBackbuf: 1, vramBytes: 307200, aspect: "4 / 3"
+      },
+      "0x0103": {
+        code: 0x0103, w: 800, h: 600, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 1, planes: 1, colors: 256, canBackbuf: 1, vramBytes: 480000, aspect: "4 / 3"
+      },
+      "0x0105": {
+        code: 0x0105, w: 1024, h: 768, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 1, planes: 1, colors: 256, canBackbuf: 0, vramBytes: 786432, aspect: "4 / 3"
+      },
+      "0x010E": {
+        code: 0x010E, w: 320, h: 200, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 2, planes: 1, colors: 65536, canBackbuf: 1, vramBytes: 128000, aspect: "16 / 10"
+      },
+      "0x0111": {
+        code: 0x0111, w: 640, h: 480, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 2, planes: 1, colors: 65536, canBackbuf: 0, vramBytes: 614400, aspect: "4 / 3"
+      },
+      "0x0114": {
+        code: 0x0114, w: 800, h: 600, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 2, planes: 1, colors: 65536, canBackbuf: 0, vramBytes: 960000, aspect: "4 / 3"
+      },
+      "0x0112": {
+        code: 0x0112, w: 640, h: 480, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 3, planes: 1, colors: 16777216, canBackbuf: 0, vramBytes: 921600, aspect: "4 / 3"
+      },
+      "0x0115": {
+        code: 0x0115, w: 800, h: 600, isText: 0, isVbe: 1, isBanked: 1, isPlanar: 0, needEga: 0,
+        bpp: 3, planes: 1, colors: 16777216, canBackbuf: 0, vramBytes: 1440000, aspect: "4 / 3"
+      },
+    };
+
+    const BAYER4 = [
+      [ 0,  8,  2, 10],
+      [12,  4, 14,  6],
+      [ 3, 11,  1,  9],
+      [15,  7, 13,  5]
+    ];
+
+    const state = {
+      gifFramesRaw: [],
+      previewFrames: [],
+      previewIdx: 0,
+      previewPlaying: true,
+      previewTimer: null,
+      encoded: null,        // { mode, framesBin, frameCount, useNoScan, asmSource }
+      diskImg: null,
+      emulator: null,
+      isPaused: false,
+      nasmCache: new Map(),
+      jobSeq: 0,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function setProgress(pct, label, color = "bg-blue-500") {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      $("prog-label").textContent = label;
+      $("prog-pct").textContent = `${clamped}%`;
+      $("prog-bar").className = `h-full transition-all duration-100 ${color}`;
+      $("prog-bar").style.width = `${clamped}%`;
+    }
+
+    function log(msg, isErr = false) {
+      const el = $("status-log");
+      el.textContent = msg;
+      el.className = `bg-slate-950 border rounded-lg p-2.5 text-xs font-mono whitespace-pre-wrap max-h-28 overflow-auto ${
+        isErr ? "border-rose-700 text-rose-400" : "border-slate-800 text-emerald-400"
+      }`;
+    }
+
+    function fmtBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function getYieldN() {
+      return Math.max(1, parseInt($("opt-yield-n").value, 10) || 2);
+    }
+
+    function getColorLimit(mode) {
+      const raw = $("opt-max-colors").value.trim();
+      if (!raw) return { limit: mode.colors, custom: false };
+      const parsed = Math.max(2, Math.min(256, parseInt(raw, 10) || mode.colors));
+      const limit = mode.colors <= 256 ? Math.min(parsed, mode.colors) : parsed;
+      return { limit, custom: true };
+    }
+
+    // ---------------- Demo GIF Generator ----------------
+    function makeDemoGif() {
+      const w = 160, h = 100, frames = 20;
+      const buf = new Uint8Array(w * h * frames * 2);
+      const pal = [
+        0x080c18, 0x1e293b, 0x3b82f6, 0x60a5fa,
+        0xef4444, 0xf97316, 0xfacc15, 0x22c55e,
+        0x14b8a6, 0xa855f7, 0xec4899, 0xffffff,
+        0x94a3b8, 0x475569, 0x0f172a, 0x000000
+      ];
+      const gw = new GifWriter(buf, w, h, { loop: 0, palette: pal });
+      const idx = new Uint8Array(w * h);
+
+      for (let f = 0; f < frames; f++) {
+        const ang = (f / frames) * Math.PI * 2;
+        const bx = Math.round(w / 2 + Math.cos(ang) * 44);
+        const by = Math.round(h / 2 + Math.sin(ang * 2) * 24);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const dx = x - bx, dy = y - by;
+            const d2 = dx * dx + dy * dy;
+            let c = ((x >> 4) ^ (y >> 4) ^ (f >> 2)) & 1 ? 0 : 14;
+            if (y > 82) c = 1;
+            if (d2 < 360) {
+              const ring = Math.floor(Math.sqrt(d2) / 3);
+              c = 2 + ((ring + f) % 9);
+              if (d2 < 36) c = 11;
+            }
+            if (Math.abs((x + f * 8) % 160 - 80) < 3 && y > 82) c = 6;
+            idx[y * w + x] = c;
+          }
+        }
+        gw.addFrame(0, 0, w, h, idx, { delay: 6 });
+      }
+      return buf.slice(0, gw.end());
+    }
+
+    // ---------------- Async GIF Extraction ----------------
+    async function extractGifFrames(gifBytes, jobId) {
+      const reader = new GifReader(gifBytes);
+      const gw = reader.width, gh = reader.height, count = reader.numFrames();
+      if (count <= 0) throw new Error("GIF has 0 frames.");
+
+      const comp = new Uint8ClampedArray(gw * gh * 4);
+      for (let i = 0; i < comp.length; i += 4) comp[i + 3] = 255;
+
+      const yieldN = getYieldN();
+      const frames = [];
+      for (let i = 0; i < count; i++) {
+        if (jobId !== state.jobSeq) return null;
+        const info = reader.frameInfo(i);
+        const prevSnap = info.disposal === 3 ? new Uint8ClampedArray(comp) : null;
+        reader.decodeAndBlitFrameRGBA(i, comp);
+        frames.push({
+          rgba: new Uint8ClampedArray(comp),
+          w: gw,
+          h: gh,
+          rawDelayCs: info.delay || 0,
+        });
+
+        if (info.disposal === 2) {
+          for (let y = info.y; y < info.y + info.height; y++) {
+            for (let x = info.x; x < info.x + info.width; x++) {
+              const p = (y * gw + x) * 4;
+              comp[p] = 0; comp[p + 1] = 0; comp[p + 2] = 0; comp[p + 3] = 255;
+            }
+          }
+        } else if (info.disposal === 3 && prevSnap) {
+          comp.set(prevSnap);
+        }
+
+        if ((i + 1) % yieldN === 0 || i === count - 1) {
+          setProgress(((i + 1) / count) * 100, `Extracting GIF frames (${i + 1}/${count})...`);
+          await yieldFrame();
+        }
+      }
+      return frames;
+    }
+
+    // ---------------- Scale Frame ----------------
+    const srcCanvas = document.createElement("canvas");
+    const srcCtx = srcCanvas.getContext("2d");
+    const dstCanvas = document.createElement("canvas");
+    const dstCtx = dstCanvas.getContext("2d", { willReadFrequently: true });
+
+    function scaleFrameToMode(frame, mode, fit, crisp) {
+      if (srcCanvas.width !== frame.w || srcCanvas.height !== frame.h) {
+        srcCanvas.width = frame.w;
+        srcCanvas.height = frame.h;
+      }
+      srcCtx.putImageData(new ImageData(frame.rgba, frame.w, frame.h), 0, 0);
+
+      if (dstCanvas.width !== mode.w || dstCanvas.height !== mode.h) {
+        dstCanvas.width = mode.w;
+        dstCanvas.height = mode.h;
+      }
+      dstCtx.imageSmoothingEnabled = !crisp;
+      dstCtx.fillStyle = "#000";
+      dstCtx.fillRect(0, 0, mode.w, mode.h);
+
+      let dx = 0, dy = 0, dw = mode.w, dh = mode.h;
+      if (fit !== "stretch") {
+        const srcAspect = frame.w / frame.h;
+        const dstAspect = mode.isText ? (4 / 3) : (mode.w / mode.h);
+        const useWidth = fit === "contain" ? (srcAspect > dstAspect) : (srcAspect < dstAspect);
+        if (useWidth) {
+          dw = mode.w;
+          dh = Math.round(mode.h * (dstAspect / srcAspect));
+          dy = Math.round((mode.h - dh) / 2);
+        } else {
+          dh = mode.h;
+          dw = Math.round(mode.w * (srcAspect / dstAspect));
+          dx = Math.round((mode.w - dw) / 2);
+        }
+      }
+      dstCtx.drawImage(srcCanvas, dx, dy, dw, dh);
+      return dstCtx.getImageData(0, 0, mode.w, mode.h);
+    }
+
+    // ---------------- Palette Builders: Median Cut & Greedy (Most Frequent) ----------------
+    function buildPaletteFromSamples(sampleRgbaArrays, maxColors, algo, sortLuminance = false) {
+      const targetPerFrame = Math.max(400, Math.floor(120000 / Math.max(1, sampleRgbaArrays.length)));
+
+      // Count in 6-bit VGA DAC space (0..63) so identical DAC entries merge naturally
+      const dacCounts = new Map();
+      const rgbCounts = new Map();
+      for (const data of sampleRgbaArrays) {
+        const totalPx = data.length >> 2;
+        const step = Math.max(1, Math.floor(totalPx / targetPerFrame)) * 4;
+        for (let i = 0; i < data.length; i += step) {
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const rgb = (r << 16) | (g << 8) | b;
+          rgbCounts.set(rgb, (rgbCounts.get(rgb) || 0) + 1);
+
+          const dr = Math.min(63, Math.round((r * 63) / 255));
+          const dg = Math.min(63, Math.round((g * 63) / 255));
+          const db = Math.min(63, Math.round((b * 63) / 255));
+          const key = (dr << 12) | (dg << 6) | db;
+          dacCounts.set(key, (dacCounts.get(key) || 0) + 1);
+        }
+      }
+
+      const exactFit = dacCounts.size <= maxColors;
+      let rawColors;
+
+      if (exactFit) {
+        rawColors = Array.from(dacCounts.keys()).map((key) => {
+          const dr = (key >> 12) & 63, dg = (key >> 6) & 63, db = key & 63;
+          return [(dr << 2) | (dr >> 4), (dg << 2) | (dg >> 4), (db << 2) | (db >> 4)];
+        });
+      } else if (algo === "greedy") {
+        // Greedy Popularity: sort 6-bit VGA colors by pixel count descending, take top maxColors
+        const sorted = Array.from(dacCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, maxColors);
+        rawColors = sorted.map(([key]) => {
+          const dr = (key >> 12) & 63, dg = (key >> 6) & 63, db = key & 63;
+          return [(dr << 2) | (dr >> 4), (dg << 2) | (dg >> 4), (db << 2) | (db >> 4)];
+        });
+      } else {
+        // Median Cut
+        const makeBucket = (entries) => {
+          let minR = 255, maxR = 0, minG = 255, maxG = 0, minB = 255, maxB = 0, w = 0;
+          for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            if (e.r < minR) minR = e.r; if (e.r > maxR) maxR = e.r;
+            if (e.g < minG) minG = e.g; if (e.g > maxG) maxG = e.g;
+            if (e.b < minB) minB = e.b; if (e.b > maxB) maxB = e.b;
+            w += e.count;
+          }
+          const rr = maxR - minR, gr = maxG - minG, br = maxB - minB;
+          return { entries, w, rr, gr, br, score: entries.length > 1 ? Math.max(rr * 0.9, gr, br * 0.75) : -1 };
+        };
+
+        const init = [];
+        for (const [rgb, count] of rgbCounts.entries()) {
+          init.push({ r: (rgb >> 16) & 0xFF, g: (rgb >> 8) & 0xFF, b: rgb & 0xFF, count });
+        }
+        const buckets = [makeBucket(init)];
+
+        while (buckets.length < maxColors) {
+          let bestIdx = -1, bestScore = -1;
+          for (let i = 0; i < buckets.length; i++) {
+            if (buckets[i].score > bestScore) { bestScore = buckets[i].score; bestIdx = i; }
+          }
+          if (bestIdx === -1) break;
+          const b = buckets[bestIdx];
+          if (b.gr >= b.rr && b.gr >= b.br) b.entries.sort((x, y) => x.g - y.g);
+          else if (b.rr >= b.br) b.entries.sort((x, y) => x.r - y.r);
+          else b.entries.sort((x, y) => x.b - y.b);
+
+          const half = b.w / 2;
+          let acc = 0, split = b.entries.length - 1;
+          for (let i = 0; i < b.entries.length - 1; i++) {
+            acc += b.entries[i].count;
+            if (acc >= half) { split = i + 1; break; }
+          }
+          buckets[bestIdx] = makeBucket(b.entries.slice(0, split));
+          buckets.push(makeBucket(b.entries.slice(split)));
+        }
+
+        rawColors = buckets.map((b) => {
+          let sr = 0, sg = 0, sb = 0;
+          for (const e of b.entries) { sr += e.r * e.count; sg += e.g * e.count; sb += e.b * e.count; }
+          return [Math.round(sr / b.w), Math.round(sg / b.w), Math.round(sb / b.w)];
+        });
+      }
+
+      if (sortLuminance) {
+        rawColors.sort((a, b) => (a[0] * 3 + a[1] * 6 + a[2]) - (b[0] * 3 + b[1] * 6 + b[2]));
+      }
+
+      const seen = new Set();
+      const dac = [], rgb8 = [];
+      for (const [r, g, b] of rawColors) {
+        const dr = Math.min(63, Math.round((r * 63) / 255));
+        const dg = Math.min(63, Math.round((g * 63) / 255));
+        const db = Math.min(63, Math.round((b * 63) / 255));
+        const key = (dr << 12) | (dg << 6) | db;
+        if (!seen.has(key)) {
+          seen.add(key);
+          dac.push([dr, dg, db]);
+          rgb8.push([(dr << 2) | (dr >> 4), (dg << 2) | (dg >> 4), (db << 2) | (db >> 4)]);
+        }
+      }
+      if (dac.length === 0) { dac.push([0, 0, 0]); rgb8.push([0, 0, 0]); }
+      if (maxColors === 2 && dac.length === 1) { dac.push([63, 63, 63]); rgb8.push([255, 255, 255]); }
+      return { dac, rgb8, exactFit };
+    }
+
+    function nearestColorIndex(r, g, b, palRgb8, cache) {
+      const key = (r << 16) | (g << 8) | b;
+      if (cache) {
+        const hit = cache.get(key);
+        if (hit !== undefined) return hit;
+      }
+      let best = 0, bestDist = Infinity;
+      for (let i = 0; i < palRgb8.length; i++) {
+        const pr = palRgb8[i][0], pg = palRgb8[i][1], pb = palRgb8[i][2];
+        const rMean = (r + pr) >> 1;
+        const dr = r - pr, dg = g - pg, db = b - pb;
+        const d = (((512 + rMean) * dr * dr) >> 8) + 4 * dg * dg + (((767 - rMean) * db * db) >> 8);
+        if (d < bestDist) { bestDist = d; best = i; }
+      }
+      if (cache) cache.set(key, best);
+      return best;
+    }
+
+    function quantizeWithPalette(imageData, pal, ditherMode, colorCap) {
+      const { width: w, height: h, data } = imageData;
+      const indices = new Uint8Array(w * h);
+      const previewRgba = new Uint8ClampedArray(w * h * 4);
+      const rgb8 = pal.rgb8;
+      const cache = new Map();
+      const effectiveDither = pal.exactFit ? "none" : ditherMode;
+
+      if (effectiveDither === "fs") {
+        const buf = new Float32Array(w * h * 3);
+        for (let i = 0; i < w * h; i++) {
+          buf[i * 3] = data[i * 4]; buf[i * 3 + 1] = data[i * 4 + 1]; buf[i * 3 + 2] = data[i * 4 + 2];
+        }
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const p = (y * w + x) * 3;
+            const r = Math.max(0, Math.min(255, Math.round(buf[p])));
+            const g = Math.max(0, Math.min(255, Math.round(buf[p + 1])));
+            const b = Math.max(0, Math.min(255, Math.round(buf[p + 2])));
+            const ci = nearestColorIndex(r, g, b, rgb8, cache);
+            indices[y * w + x] = ci;
+            const pr = rgb8[ci][0], pg = rgb8[ci][1], pb = rgb8[ci][2];
+            const q = (y * w + x) * 4;
+            previewRgba[q] = pr; previewRgba[q + 1] = pg; previewRgba[q + 2] = pb; previewRgba[q + 3] = 255;
+
+            const er = buf[p] - pr, eg = buf[p + 1] - pg, eb = buf[p + 2] - pb;
+            const addErr = (nx, ny, f) => {
+              if (nx < 0 || nx >= w || ny >= h) return;
+              const np = (ny * w + nx) * 3;
+              buf[np] += er * f; buf[np + 1] += eg * f; buf[np + 2] += eb * f;
+            };
+            addErr(x + 1, y, 7 / 16);
+            addErr(x - 1, y + 1, 3 / 16);
+            addErr(x, y + 1, 5 / 16);
+            addErr(x + 1, y + 1, 1 / 16);
+          }
+        }
+      } else {
+        const spread = effectiveDither === "bayer"
+          ? (colorCap <= 2 ? 96 : colorCap <= 16 ? 36 : 14)
+          : 0;
+        for (let y = 0; y < h; y++) {
+          const bRow = BAYER4[y & 3];
+          for (let x = 0; x < w; x++) {
+            const q = (y * w + x) * 4;
+            let r = data[q], g = data[q + 1], b = data[q + 2];
+            if (spread) {
+              const off = ((bRow[x & 3] / 16) - 0.5) * spread;
+              r = Math.max(0, Math.min(255, Math.round(r + off)));
+              g = Math.max(0, Math.min(255, Math.round(g + off)));
+              b = Math.max(0, Math.min(255, Math.round(b + off)));
+            }
+            const ci = nearestColorIndex(r, g, b, rgb8, cache);
+            indices[y * w + x] = ci;
+            previewRgba[q] = rgb8[ci][0]; previewRgba[q + 1] = rgb8[ci][1]; previewRgba[q + 2] = rgb8[ci][2]; previewRgba[q + 3] = 255;
+          }
+        }
+      }
+      return { indices, previewRgba };
+    }
+
+    function quantizeFrame(imageData, mode, palette, ditherMode, colorLimit) {
+      const { width: w, height: h, data } = imageData;
+
+      if (mode.colors <= 256) {
+        const { indices, previewRgba } = quantizeWithPalette(imageData, palette, ditherMode, colorLimit);
+        let planes;
+        if (mode.isText) {
+          const cells = mode.cols * mode.rows;
+          const attrBuf = new Uint8Array(cells);
+          if (mode.textHalf) {
+            for (let row = 0; row < mode.rows; row++) {
+              const yTop = row * 2, yBot = row * 2 + 1;
+              for (let col = 0; col < mode.cols; col++) {
+                const topC = indices[yTop * w + col] & 0x0F;
+                const botC = indices[yBot * w + col] & 0x0F;
+                attrBuf[row * mode.cols + col] = (topC << 4) | botC;
+              }
+            }
+          } else {
+            for (let i = 0; i < cells; i++) attrBuf[i] = indices[i] & 0x0F;
+          }
+          planes = [attrBuf];
+        } else if (mode.code === 0x0011) {
+          const rowBytes = w >> 3;
+          const p0 = new Uint8Array(rowBytes * h);
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              if (indices[y * w + x] & 1) p0[y * rowBytes + (x >> 3)] |= (0x80 >> (x & 7));
+            }
+          }
+          planes = [p0];
+        } else if (mode.isPlanar) {
+          const rowBytes = w >> 3, pSize = rowBytes * h;
+          planes = [new Uint8Array(pSize), new Uint8Array(pSize), new Uint8Array(pSize), new Uint8Array(pSize)];
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const c = indices[y * w + x], bi = y * rowBytes + (x >> 3), bit = 0x80 >> (x & 7);
+              if (c & 1) planes[0][bi] |= bit;
+              if (c & 2) planes[1][bi] |= bit;
+              if (c & 4) planes[2][bi] |= bit;
+              if (c & 8) planes[3][bi] |= bit;
+            }
+          }
+        } else {
+          planes = [indices];
+        }
+        return { planes, previewImageData: new ImageData(previewRgba, w, h) };
+      }
+
+      // 16bpp / 24bpp VBE: if user set a custom color limit (<=256), quantize to palette first!
+      let srcPixels = data;
+      if (palette) {
+        const q = quantizeWithPalette(imageData, palette, ditherMode, colorLimit);
+        srcPixels = q.previewRgba;
+      }
+
+      const previewRgba = new Uint8ClampedArray(w * h * 4);
+      const out = new Uint8Array(w * h * mode.bpp);
+      const spread = (!palette && ditherMode === "bayer" && mode.bpp === 2) ? 7 : 0;
+      let o = 0;
+      for (let y = 0; y < h; y++) {
+        const bRow = BAYER4[y & 3];
+        for (let x = 0; x < w; x++) {
+          const q = (y * w + x) * 4;
+          let r = srcPixels[q], g = srcPixels[q + 1], b = srcPixels[q + 2];
+          if (spread) {
+            const off = ((bRow[x & 3] / 16) - 0.5) * spread;
+            r = Math.max(0, Math.min(255, Math.round(r + off)));
+            g = Math.max(0, Math.min(255, Math.round(g + off)));
+            b = Math.max(0, Math.min(255, Math.round(b + off)));
+          }
+          if (mode.bpp === 2) {
+            const r5 = r >> 3, g6 = g >> 2, b5 = b >> 3;
+            const v = (r5 << 11) | (g6 << 5) | b5;
+            out[o++] = v & 0xFF; out[o++] = (v >> 8) & 0xFF;
+            previewRgba[q] = (r5 << 3) | (r5 >> 2);
+            previewRgba[q + 1] = (g6 << 2) | (g6 >> 4);
+            previewRgba[q + 2] = (b5 << 3) | (b5 >> 2);
+            previewRgba[q + 3] = 255;
+          } else {
+            out[o++] = b; out[o++] = g; out[o++] = r;
+            previewRgba[q] = r; previewRgba[q + 1] = g; previewRgba[q + 2] = b; previewRgba[q + 3] = 255;
+          }
+        }
+      }
+      return { planes: [out], previewImageData: new ImageData(previewRgba, w, h) };
+    }
+
+    // ---------------- Delta + RLE Encoder ----------------
+    function unitEq(a, ia, b, ib, bpp) {
+      const pa = ia * bpp, pb = ib * bpp;
+      if (bpp === 1) return a[pa] === b[pb];
+      if (bpp === 2) return a[pa] === b[pb] && a[pa + 1] === b[pb + 1];
+      return a[pa] === b[pb] && a[pa + 1] === b[pb + 1] && a[pa + 2] === b[pb + 2];
+    }
+
+    function encodePlaneStream(cur, prev, bpp, allowSkip) {
+      const units = cur.length / bpp;
+      const out = [], lit = [];
+      let litUnits = 0;
+
+      const flushLit = () => {
+        if (litUnits === 0) return;
+        out.push(0x80 | (litUnits - 1));
+        for (let k = 0; k < lit.length; k++) out.push(lit[k]);
+        lit.length = 0;
+        litUnits = 0;
+      };
+
+      let i = 0;
+      while (i < units) {
+        if (allowSkip && unitEq(cur, i, prev, i, bpp)) {
+          let skip = 1;
+          while (skip < 16383 && i + skip < units && unitEq(cur, i + skip, prev, i + skip, bpp)) skip++;
+          if (skip >= (litUnits > 0 ? (bpp === 1 ? 3 : 2) : 1)) {
+            flushLit();
+            if (skip <= 63) out.push(skip);
+            else out.push(0x40 | (skip >> 8), skip & 0xFF);
+            i += skip;
+            continue;
+          }
+        }
+
+        let rep = 1;
+        while (rep < 8191 && i + rep < units && unitEq(cur, i, cur, i + rep, bpp)) rep++;
+        if (rep >= (litUnits > 0 ? (bpp === 1 ? 3 : 2) : 2)) {
+          flushLit();
+          if (rep <= 33) out.push(0xC0 | (rep - 2));
+          else out.push(0xE0 | (rep >> 8), rep & 0xFF);
+          const p = i * bpp;
+          for (let b = 0; b < bpp; b++) out.push(cur[p + b]);
+          i += rep;
+          continue;
+        }
+
+        const p = i * bpp;
+        for (let b = 0; b < bpp; b++) lit.push(cur[p + b]);
+        litUnits++;
+        if (litUnits === 64) flushLit();
+        i++;
+      }
+
+      flushLit();
+      out.push(0x00);
+      return new Uint8Array(out);
+    }
+
+    // ---------------- NASM Source Generator ----------------
+    function generateBootAsm(mode, frameCount, totalDataBytes, stage2Sectors, useNoScan) {
+      const useBackbuf = (useNoScan && mode.canBackbuf) ? 1 : 0;
+      const blankFrame0 = (useNoScan && !useBackbuf && mode.isVbe) ? 1 : 0;
+      const DATA_START_LBA = 1 + stage2Sectors;
+      const CACHE_SECTORS = 32;
+      const dataSectorsAligned = Math.ceil(Math.max(1, totalDataBytes) / (CACHE_SECTORS * 512)) * CACHE_SECTORS;
+      const TOTAL_SECTORS = Math.max(2048, DATA_START_LBA + dataSectorsAligned);
+
+      const bankCount = mode.isBanked ? Math.ceil(mode.vramBytes / 65536) : 1;
+      const lastBankRem = mode.isBanked ? (mode.vramBytes % 65536 || 65536) : mode.vramBytes;
+      const lastBankWords = Math.ceil(lastBankRem / 2);
+      const planeWords = Math.ceil(mode.vramBytes / 2);
+      const textCells = mode.isText ? (mode.cols * mode.rows) : 0;
+
+      const stage1Block = stage2Sectors === 0
+        ? `; Single-sector 512B MBR (0 extra code sectors!)
+start:
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov sp, 0x7C00
+    sti
+    mov [boot_drive], dl`
+        : `; Stage 1 (512B MBR) loads Stage 2 (${stage2Sectors} sector(s)) to 0x7E00
+start:
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov sp, 0x7C00
+    sti
+    mov [0x0500], dl
+    mov si, s1_dap
+    mov ah, 0x42
+    int 0x13
+    jc disk_error_s1
+    jmp 0x0000:0x7E00
+disk_error_s1:
+    cli
+    hlt
+    jmp disk_error_s1
+s1_dap:
+    db 16, 0
+    dw ${stage2Sectors}
+    dw 0x7E00
+    dw 0x0000
+    dq 1
+times 510 - ($ - $$) db 0
+dw 0xAA55
+
+stage2_start:
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov al, [0x0500]
+    mov [boot_drive], al`;
+
+      const bootSigBlock = stage2Sectors === 0
+        ? `times 510 - ($ - $$) db 0
+dw 0xAA55`
+        : `times (${DATA_START_LBA} * 512) - ($ - $$) db 0`;
+
+      return `[BITS 16]
+[ORG 0x7C00]
+
+%define VIDEO_MODE      0x${mode.code.toString(16).toUpperCase().padStart(4, "0")}
+%define IS_TEXT         ${mode.isText}
+%define TEXT_8X8        ${mode.font8x8 || 0}
+%define TEXT_CELLS      ${textCells}
+%define TEXT_FILL_WORD  0x${(mode.fillWord || 0).toString(16).toUpperCase().padStart(4, "0")}
+%define IS_VBE          ${mode.isVbe}
+%define IS_BANKED       ${mode.isBanked}
+%define IS_PLANAR       ${mode.isPlanar}
+%define NEED_EGA_ID     ${mode.needEga}
+%define BPP             ${mode.bpp}
+%define PLANE_COUNT     ${mode.planes}
+%define PLANE_WORDS     ${planeWords}
+%define BANK_COUNT      ${bankCount}
+%define LAST_BANK_WORDS ${lastBankWords}
+%define USE_BACKBUF     ${useBackbuf}
+%define BLANK_FRAME0    ${blankFrame0}
+%define FRAME_COUNT     ${frameCount}
+%define VRAM_SEG        0x${mode.isText ? "B800" : "A000"}
+%define BACKBUF_SEG     0x1000
+%define DATA_START_LBA  ${DATA_START_LBA}
+%define CACHE_SECTORS   ${CACHE_SECTORS}
+%define CACHE_SIZE      (CACHE_SECTORS * 512)
+%define VBE_INFO        0x8800
+%define PAL_BUF         0x8A00
+%define READ_BUF        0x9000
+%define TOTAL_SECTORS   ${TOTAL_SECTORS}
+
+${stage1Block}
+
+%if IS_VBE
+    mov ax, 0x4F01
+    mov cx, VIDEO_MODE
+    mov di, VBE_INFO
+    int 0x10
+    cmp ax, 0x004F
+    jne disk_error
+
+    xor dx, dx
+    mov ax, 64
+    mov bx, [VBE_INFO + 4]
+    test bx, bx
+    jz .gran_def
+    div bx
+    test ax, ax
+    jnz .gran_set
+.gran_def:
+    mov ax, 1
+.gran_set:
+    mov [bank_step], ax
+
+    mov ax, 0x4F02
+    mov bx, VIDEO_MODE
+    int 0x10
+    cmp ax, 0x004F
+    jne disk_error
+%else
+    mov ax, VIDEO_MODE
+    int 0x10
+%if TEXT_8X8
+    mov ax, 0x1112
+    xor bl, bl
+    int 0x10
+%endif
+%if IS_TEXT
+    mov ah, 0x01
+    mov cx, 0x2607
+    int 0x10
+    mov ax, 0x1003
+    xor bx, bx
+    int 0x10
+%endif
+%if NEED_EGA_ID
+    xor bx, bx
+.ega_id:
+    mov ax, 0x1000
+    int 0x10
+    inc bl
+    inc bh
+    cmp bl, 16
+    jb .ega_id
+%endif
+%endif
+
+    cld
+%if USE_BACKBUF && IS_TEXT
+    mov ax, BACKBUF_SEG
+    mov es, ax
+    xor di, di
+    mov cx, TEXT_CELLS
+    mov ax, TEXT_FILL_WORD
+    rep stosw
+%elif IS_TEXT
+    mov ax, VRAM_SEG
+    mov es, ax
+    xor di, di
+    mov cx, TEXT_CELLS
+    mov ax, TEXT_FILL_WORD
+    rep stosw
+%endif
+
+restart_gif:
+    mov dword [sector_idx], DATA_START_LBA
+    mov dword [sector_idx + 4], 0
+    mov word [cache_pos], CACHE_SIZE
+    mov word [frames_left], FRAME_COUNT
+
+frame_loop:
+    call read_u16
+    mov [delay_lo], ax
+    call read_u16
+    mov [delay_hi], ax
+
+    call read_u16
+    mov [pal_len], ax
+    test ax, ax
+    jz .no_pal_read
+%if USE_BACKBUF
+    mov cx, ax
+    mov bx, cx
+    shl cx, 1
+    add cx, bx
+    mov di, PAL_BUF
+.pal_rd:
+    call read_next_byte
+    mov [di], al
+    inc di
+    loop .pal_rd
+%else
+    mov cx, ax
+    xor bx, bx
+.pal_direct:
+    mov dx, 0x3C8
+    mov al, bl
+    out dx, al
+    inc bx
+    mov dx, 0x3C9
+    call read_next_byte
+    out dx, al
+    call read_next_byte
+    out dx, al
+    call read_next_byte
+    out dx, al
+    loop .pal_direct
+%endif
+.no_pal_read:
+
+%if BLANK_FRAME0
+    cmp word [frames_left], FRAME_COUNT
+    jne .no_blank
+    mov dx, 0x3DA
+    in al, dx
+    mov dx, 0x3C0
+    xor al, al
+    out dx, al
+.no_blank:
+%endif
+
+%if USE_BACKBUF
+    mov word [back_seg], BACKBUF_SEG
+%endif
+    mov byte [plane_mask], 1
+    mov byte [planes_left], PLANE_COUNT
+
+plane_loop:
+%if USE_BACKBUF
+    mov ax, [back_seg]
+    mov es, ax
+    add word [back_seg], 0x1000
+%else
+    mov ax, VRAM_SEG
+    mov es, ax
+%if IS_PLANAR
+    mov dx, 0x3C4
+    mov al, 0x02
+    out dx, al
+    inc dx
+    mov al, [plane_mask]
+    out dx, al
+    shl byte [plane_mask], 1
+%endif
+%if IS_BANKED
+    mov word [cur_bank], 0
+    call set_bank
+%endif
+%endif
+
+%if IS_TEXT
+    mov di, 1
+%else
+    xor di, di
+%endif
+    call decode_stream
+
+    dec byte [planes_left]
+    jnz plane_loop
+
+%if USE_BACKBUF
+    mov dx, 0x3DA
+    mov cx, 0xFFFF
+.vs1:
+    in al, dx
+    test al, 8
+    loopnz .vs1
+    mov cx, 0xFFFF
+.vs2:
+    in al, dx
+    test al, 8
+    loopz .vs2
+
+    mov cx, [pal_len]
+    jcxz .skip_dac
+    mov si, PAL_BUF
+    xor bx, bx
+.dac_out:
+    mov dx, 0x3C8
+    mov al, bl
+    out dx, al
+    inc bx
+    mov dx, 0x3C9
+    lodsb
+    out dx, al
+    lodsb
+    out dx, al
+    lodsb
+    out dx, al
+    loop .dac_out
+.skip_dac:
+
+    mov ax, VRAM_SEG
+    mov es, ax
+%if IS_PLANAR
+    mov bl, 1
+    mov si, BACKBUF_SEG
+.p_blit:
+    mov dx, 0x3C4
+    mov al, 0x02
+    out dx, al
+    inc dx
+    mov al, bl
+    out dx, al
+    push si
+    push ds
+    mov ds, si
+    xor si, si
+    xor di, di
+    mov cx, PLANE_WORDS
+    rep movsw
+    pop ds
+    pop si
+    add si, 0x1000
+    shl bl, 1
+    cmp bl, 16
+    jb .p_blit
+%elif IS_BANKED
+    xor bx, bx
+    mov si, BACKBUF_SEG
+.b_blit:
+    mov [cur_bank], bx
+    call set_bank
+    mov cx, 0x8000
+    cmp bx, BANK_COUNT - 1
+    jb .b_full
+    mov cx, LAST_BANK_WORDS
+.b_full:
+    push si
+    push ds
+    mov ds, si
+    xor si, si
+    xor di, di
+    rep movsw
+    pop ds
+    pop si
+    add si, 0x1000
+    inc bx
+    cmp bx, BANK_COUNT
+    jb .b_blit
+%else
+    push ds
+    mov ax, BACKBUF_SEG
+    mov ds, ax
+    xor si, si
+    xor di, di
+    mov cx, ${mode.isText ? textCells : planeWords}
+    rep movsw
+    pop ds
+%endif
+%endif
+
+%if BLANK_FRAME0
+    cmp word [frames_left], FRAME_COUNT
+    jne .no_unblank
+    mov dx, 0x3DA
+    in al, dx
+    mov dx, 0x3C0
+    mov al, 0x20
+    out dx, al
+.no_unblank:
+%endif
+
+    mov cx, [delay_hi]
+    mov dx, [delay_lo]
+    mov ax, cx
+    or ax, dx
+    jz .no_delay
+    push ds
+    push es
+    mov ah, 0x86
+    int 0x15
+    pop es
+    pop ds
+.no_delay:
+
+    dec word [frames_left]
+    jnz frame_loop
+    jmp restart_gif
+
+decode_stream:
+.cmd_loop:
+    call read_next_byte
+    test al, al
+    jz .done
+    cmp al, 0x80
+    jb .do_skip
+    cmp al, 0xC0
+    jb .do_literal
+
+    test al, 0x20
+    jnz .long_rep
+    and ax, 0x001F
+    add ax, 2
+    jmp .rep_go
+.long_rep:
+    and ax, 0x001F
+    mov ah, al
+    call read_next_byte
+.rep_go:
+    mov cx, ax
+    call read_next_byte
+    mov [rep_buf], al
+%if BPP >= 2
+    call read_next_byte
+    mov [rep_buf + 1], al
+%endif
+%if BPP == 3
+    call read_next_byte
+    mov [rep_buf + 2], al
+%endif
+.rep_write:
+    mov al, [rep_buf]
+    call write_vram_byte
+%if BPP >= 2
+    mov al, [rep_buf + 1]
+    call write_vram_byte
+%endif
+%if BPP == 3
+    mov al, [rep_buf + 2]
+    call write_vram_byte
+%endif
+    loop .rep_write
+    jmp .cmd_loop
+
+.do_skip:
+    test al, 0x40
+    jnz .long_skip
+    and ax, 0x003F
+    jmp .skip_go
+.long_skip:
+    and ax, 0x003F
+    mov ah, al
+    call read_next_byte
+.skip_go:
+%if IS_TEXT
+    shl ax, 1
+%elif BPP == 2
+    shl ax, 1
+%elif BPP == 3
+    mov dx, ax
+    shl ax, 1
+    add ax, dx
+%endif
+    add di, ax
+%if IS_BANKED
+    jnc .cmd_loop
+    inc word [cur_bank]
+%if USE_BACKBUF
+    mov ax, es
+    add ax, 0x1000
+    mov es, ax
+%else
+    call set_bank
+%endif
+%endif
+    jmp .cmd_loop
+
+.do_literal:
+    and ax, 0x003F
+    inc ax
+%if BPP == 2
+    shl ax, 1
+%elif BPP == 3
+    mov dx, ax
+    shl ax, 1
+    add ax, dx
+%endif
+    mov cx, ax
+.lit_loop:
+    call read_next_byte
+    call write_vram_byte
+    loop .lit_loop
+    jmp .cmd_loop
+.done:
+    ret
+
+write_vram_byte:
+    stosb
+%if IS_TEXT
+    inc di
+%elif IS_BANKED
+    test di, di
+    jnz .ok
+    inc word [cur_bank]
+%if USE_BACKBUF
+    push ax
+    mov ax, es
+    add ax, 0x1000
+    mov es, ax
+    pop ax
+%else
+    call set_bank
+%endif
+.ok:
+%endif
+    ret
+
+%if IS_BANKED
+set_bank:
+    pusha
+    push es
+    mov ax, [cur_bank]
+    mul word [bank_step]
+    mov dx, ax
+    xor bx, bx
+    mov ax, 0x4F05
+    int 0x10
+    pop es
+    popa
+    ret
+%endif
+
+read_u16:
+    push dx
+    call read_next_byte
+    mov dl, al
+    call read_next_byte
+    mov ah, al
+    mov al, dl
+    pop dx
+    ret
+
+read_next_byte:
+    push si
+    mov si, [cache_pos]
+    cmp si, CACHE_SIZE
+    jb .have_byte
+    call refill_cache
+    xor si, si
+.have_byte:
+    mov al, [READ_BUF + si]
+    inc si
+    mov [cache_pos], si
+    pop si
+    ret
+
+refill_cache:
+    pusha
+    push ds
+    push es
+    mov dl, [boot_drive]
+    mov si, dap
+    mov ah, 0x42
+    int 0x13
+    pop es
+    pop ds
+    jc disk_error
+    add dword [sector_idx], CACHE_SECTORS
+    adc dword [sector_idx + 4], 0
+    popa
+    ret
+
+disk_error:
+    cli
+    hlt
+    jmp disk_error
+
+boot_drive:  db 0
+planes_left: db 0
+plane_mask:  db 1
+rep_buf:     db 0, 0, 0
+cache_pos:   dw CACHE_SIZE
+frames_left: dw 0
+delay_lo:    dw 0
+delay_hi:    dw 0
+pal_len:     dw 0
+back_seg:    dw BACKBUF_SEG
+cur_bank:    dw 0
+bank_step:   dw 1
+
+dap:
+    db 16, 0
+    dw CACHE_SECTORS
+    dw READ_BUF
+    dw 0x0000
+sector_idx:
+    dq DATA_START_LBA
+
+${bootSigBlock}
+
+comp:
+    incbin "frames.bin"
+end_of_data:
+
+times (TOTAL_SECTORS * 512) - ($ - $$) db 0
+`;
+    }
+
+    // ---------------- Async Encode All Frames ----------------
+    async function encodeAllFrames(jobId) {
+      if (!state.gifFramesRaw.length) throw new Error("Load a GIF first.");
+
+      const mode = MODES[$("opt-mode").value];
+      const fit = $("opt-fit").value;
+      const crisp = $("opt-crisp").checked;
+      const dither = $("opt-dither").value;
+      const palMode = $("opt-palmode").value;
+      const palAlgo = $("opt-pal-algo").value;
+      const { limit: colorLimit, custom: hasCustomLimit } = getColorLimit(mode);
+      const speed = parseFloat($("opt-speed").value) || 1;
+      const fallbackMs = Math.max(10, parseInt($("opt-fallback-ms").value, 10) || 100);
+      const useNoScan = $("opt-noscan").checked;
+      const yieldN = getYieldN();
+
+      $("emu-stage").style.aspectRatio = mode.aspect;
+      state.encoded = null;
+      $("btn-compile-boot").disabled = true;
+
+      const total = state.gifFramesRaw.length;
+      const scaled = [];
+      for (let i = 0; i < total; i++) {
+        if (jobId !== state.jobSeq) return null;
+        const f = state.gifFramesRaw[i];
+        const ms = f.rawDelayCs < 2 ? fallbackMs : f.rawDelayCs * 10;
+        const adjMs = Math.max(1, Math.round(ms / speed));
+        scaled.push({ imageData: scaleFrameToMode(f, mode, fit, crisp), delayMs: adjMs });
+        if ((i + 1) % yieldN === 0 || i === total - 1) {
+          setProgress(((i + 1) / total) * 25, `Scaling frames (${i + 1}/${total})...`);
+          await yieldFrame();
+        }
+      }
+
+      const needPalette = mode.colors <= 256 || hasCustomLimit;
+      let globalPal = null;
+      if (needPalette && palMode === "global") {
+        setProgress(28, `Building global palette (${palAlgo}, max ${colorLimit}c)...`);
+        await yieldFrame();
+        if (jobId !== state.jobSeq) return null;
+        globalPal = buildPaletteFromSamples(
+          scaled.map((s) => s.imageData.data),
+          colorLimit,
+          palAlgo,
+          colorLimit === 2
+        );
+      }
+
+      const chunks = [];
+      const previewFrames = [];
+      let prevPlanes = null;
+      let prevPalKey = "";
+      let totalDelayMs = 0;
+      let maxUsedPal = 0;
+
+      for (let f = 0; f < total; f++) {
+        if (jobId !== state.jobSeq) return null;
+        const { imageData, delayMs } = scaled[f];
+        totalDelayMs += delayMs;
+
+        let pal = null, emitPal = false;
+        if (needPalette) {
+          pal = globalPal || buildPaletteFromSamples([imageData.data], colorLimit, palAlgo, colorLimit === 2);
+          maxUsedPal = Math.max(maxUsedPal, pal.dac.length);
+          if (mode.colors <= 256) {
+            const palKey = pal.dac.map((c) => c.join(",")).join(";");
+            if (f === 0 || palKey !== prevPalKey) {
+              emitPal = true;
+              prevPalKey = palKey;
+            }
+          }
+        }
+
+        const { planes, previewImageData } = quantizeFrame(imageData, mode, pal, dither, colorLimit);
+        previewFrames.push({ imageData: previewImageData, delayMs });
+
+        const palCount = emitPal ? pal.dac.length : 0;
+        const header = new Uint8Array(6 + palCount * 3);
+        const dv = new DataView(header.buffer);
+        dv.setUint32(0, delayMs * 1000, true);
+        dv.setUint16(4, palCount, true);
+        if (emitPal) {
+          let o = 6;
+          for (const [dr, dg, db] of pal.dac) {
+            header[o++] = dr; header[o++] = dg; header[o++] = db;
+          }
+        }
+        chunks.push(header);
+
+        const allowSkip = f > 0;
+        for (let p = 0; p < mode.planes; p++) {
+          chunks.push(encodePlaneStream(planes[p], allowSkip ? prevPlanes[p] : null, mode.bpp, allowSkip));
+        }
+        prevPlanes = planes;
+
+        if ((f + 1) % yieldN === 0 || f === total - 1) {
+          setProgress(30 + ((f + 1) / total) * 60, `Quantizing & compressing (${f + 1}/${total})...`);
+          await yieldFrame();
+        }
+      }
+
+      if (jobId !== state.jobSeq) return null;
+
+      const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+      const framesBin = new Uint8Array(totalLen);
+      let off = 0;
+      for (const c of chunks) { framesBin.set(c, off); off += c.length; }
+
+      const asmSource = generateBootAsm(mode, total, framesBin.length, 0, useNoScan);
+      state.encoded = { mode, framesBin, frameCount: total, useNoScan, asmSource };
+      state.previewFrames = previewFrames;
+
+      const rawBytes = total * (mode.isText ? mode.cols * mode.rows : mode.w * mode.h * (mode.isPlanar ? 0.5 : mode.code === 0x0011 ? 0.125 : mode.bpp));
+      const ratio = ((framesBin.length / Math.max(1, rawBytes)) * 100).toFixed(1);
+
+      $("pal-info").textContent = needPalette
+        ? `${maxUsedPal}c (${palAlgo === "greedy" ? "Greedy" : "Median"})`
+        : `${mode.bpp * 8}-bit Direct`;
+      $("stat-raw").textContent = fmtBytes(rawBytes);
+      $("stat-comp").textContent = `${fmtBytes(framesBin.length)} (${ratio}%)`;
+      $("stat-frames").textContent = `${total}f / ${(totalDelayMs / 1000).toFixed(2)}s`;
+      $("asm-preview").textContent = asmSource;
+      $("btn-dl-asm").disabled = false;
+      $("btn-dl-bin").disabled = false;
+      $("btn-compile-boot").disabled = false;
+
+      startPreviewLoop();
+      return state.encoded;
+    }
+
+    // ---------------- Preview Loop ----------------
+    function stopPreviewLoop() {
+      if (state.previewTimer) { rawClearTimeout(state.previewTimer); state.previewTimer = null; }
+    }
+
+    function startPreviewLoop() {
+      stopPreviewLoop();
+      if (!state.previewFrames.length) return;
+      state.previewIdx = 0;
+
+      const canvas = $("preview-canvas");
+      const ctx = canvas.getContext("2d");
+
+      const tick = () => {
+        if (!state.previewFrames.length) return;
+        const fr = state.previewFrames[state.previewIdx];
+        if (canvas.width !== fr.imageData.width || canvas.height !== fr.imageData.height) {
+          canvas.width = fr.imageData.width;
+          canvas.height = fr.imageData.height;
+        }
+        ctx.putImageData(fr.imageData, 0, 0);
+        $("frame-indicator").textContent = `Frame ${state.previewIdx + 1} / ${state.previewFrames.length} (${fr.delayMs}ms)`;
+
+        if (state.previewPlaying) {
+          state.previewIdx = (state.previewIdx + 1) % state.previewFrames.length;
+          state.previewTimer = rawSetTimeout(tick, fr.delayMs);
+        }
+      };
+      tick();
+    }
+
+    // ---------------- NASM-Wasm Loader & Auto-Sized Compiler ----------------
+    function getNasmBase() {
+      const v = $("opt-nasm-src").value;
+      if (v === "custom") return $("opt-nasm-custom").value.trim().replace(/\/+$/, "");
+      return v;
+    }
+
+    async function loadCreateNasm(base) {
+      if (state.nasmCache.has(base)) return state.nasmCache.get(base);
+
+      let ctor = null;
+      try {
+        const mod = await import(`${base}/nasm.js`);
+        if (typeof mod.default === "function") ctor = mod.default;
+        else if (typeof mod.createNasm === "function") ctor = mod.createNasm;
+      } catch (_) {}
+
+      if (!ctor) {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = `${base}/nasm.js`;
+          s.onload = resolve;
+          s.onerror = () => reject(new Error(`Failed to fetch ${base}/nasm.js`));
+          document.head.appendChild(s);
+        });
+        ctor = window.createNasm;
+      }
+      if (typeof ctor !== "function") {
+        throw new Error(`Loaded ${base}/nasm.js, but createNasm() was not found.`);
+      }
+      state.nasmCache.set(base, ctor);
+      return ctor;
+    }
+
+    async function invokeNasm(createNasm, base, asmText, binBytes) {
+      let stderr = "";
+      const nasm = await createNasm({
+        locateFile: (p) => `${base}/${p}`,
+        printErr: (t) => { stderr += t + "\n"; },
+      });
+      nasm.FS.writeFile("/boot.asm", asmText);
+      nasm.FS.writeFile("/frames.bin", binBytes);
+      let rc = 0;
+      try {
+        rc = nasm.callMain(["-f", "bin", "-I", "/", "/boot.asm", "-o", "/disk.img"]);
+      } catch (e) {
+        if (e && typeof e.status === "number") rc = e.status;
+        else throw e;
+      }
+      if (rc !== 0) throw new Error(stderr || `NASM exited with code ${rc}`);
+      return nasm.FS.readFile("/disk.img");
+    }
+
+    async function compileAutoSized(mode, frameCount, framesBin, useNoScan) {
+      const base = getNasmBase();
+      if (!base) throw new Error("Enter a NASM-Wasm base URL.");
+      const createNasm = await loadCreateNasm(base);
+
+      let chosenSectors = null, chosenAsm = "", lastErr = null;
+      for (const s2 of [0, 1, 2]) {
+        const testAsm = generateBootAsm(mode, frameCount, framesBin.length, s2, useNoScan);
+        try {
+          await invokeNasm(createNasm, base, testAsm, new Uint8Array(0));
+          chosenSectors = s2;
+          chosenAsm = testAsm;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (!/TIMES|negative/i.test(String(err))) throw err;
+        }
+      }
+      if (chosenSectors === null) throw lastErr || new Error("Bootloader code exceeded 2 extra sectors.");
+
+      if (state.encoded) state.encoded.asmSource = chosenAsm;
+      $("asm-preview").textContent = chosenAsm;
+
+      let diskImg;
+      if (framesBin.length <= 4 * 1024 * 1024) {
+        try {
+          diskImg = await invokeNasm(createNasm, base, chosenAsm, framesBin);
+        } catch (err) {
+          if (!/memory|oom|rangeerror|abort/i.test(String(err))) throw err;
+        }
+      }
+      if (!diskImg) {
+        const stubImg = await invokeNasm(createNasm, base, chosenAsm, new Uint8Array(0));
+        const dataOff = (1 + chosenSectors) * 512;
+        const out = new Uint8Array(Math.max(stubImg.length, dataOff + framesBin.length));
+        out.set(stubImg.subarray(0, dataOff), 0);
+        out.set(framesBin, dataOff);
+        diskImg = out;
+      }
+
+      return { diskImg, extraSectors: chosenSectors };
+    }
+
+    // ---------------- v86 Loader, Fit & Controls ----------------
+    function loadV86Script() {
+      return new Promise((resolve, reject) => {
+        if (window.V86 || window.V86Starter) return resolve();
+        const s = document.createElement("script");
+        s.src = `${V86_CDN}/libv86.js`;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("Failed to load libv86.js from CDN."));
+        document.head.appendChild(s);
+      });
+    }
+
+    function fitEmuScreen() {
+      const stage = $("emu-stage");
+      const textEl = $("vga_text");
+      const vgaCanvas = $("v86-screen-container").querySelector("canvas");
+      const vw = stage.clientWidth, vh = stage.clientHeight;
+      if (!vw || !vh || !textEl) return;
+      const isGfx = vgaCanvas && vgaCanvas.style.display !== "none";
+      if (isGfx) {
+        textEl.style.display = "none";
+        return;
+      }
+      textEl.style.display = "block";
+      const w = textEl.offsetWidth, h = textEl.offsetHeight;
+      if (!w || !h) return;
+      textEl.style.transform = `translate(-50%, -50%) scale(${vw / w}, ${vh / h})`;
+    }
+
+    new ResizeObserver(fitEmuScreen).observe($("emu-stage"));
+    new ResizeObserver(fitEmuScreen).observe($("vga_text"));
+    setInterval(fitEmuScreen, 250);
+
+    function setEmuControls(enabled) {
+      $("pause-btn").disabled = !enabled;
+      $("stop-btn").disabled = !enabled;
+      $("restart-btn").disabled = !enabled;
+    }
+
+    function showOverlay(msg) {
+      $("overlay-msg").innerHTML = msg;
+      $("emu-overlay").classList.remove("hidden");
+    }
+
+    function hideOverlay() {
+      $("emu-overlay").classList.add("hidden");
+    }
+
+    function stopEmulator(overlayText = null) {
+      if (state.emulator) {
+        try { state.emulator.stop(); state.emulator.destroy(); } catch (_) {}
+        state.emulator = null;
+      }
+      state.isPaused = false;
+      $("pause-btn").textContent = "⏸ Pause";
+      setEmuControls(false);
+      $("emu-badge").textContent = "Stopped";
+      $("emu-status").textContent = "Stopped";
+      if (overlayText) showOverlay(overlayText);
+    }
+
+    async function bootInV86(diskImg) {
+      showOverlay("Loading v86 &amp; SeaBIOS...");
+      await loadV86Script();
+      const V86Ctor = window.V86 || window.V86Starter;
+      if (!V86Ctor) throw new Error("v86 failed to initialize.");
+
+      stopEmulator();
+      const screen = $("v86-screen-container");
+      screen.innerHTML = '<div id="vga_text"></div><canvas style="display:none"></canvas>';
+      $("emu-badge").textContent = "Booting...";
+      $("emu-status").textContent = `Booting @ ${emuSpeed}x`;
+      showOverlay("Booting SeaBIOS...");
+
+      const buf = diskImg.buffer.slice(diskImg.byteOffset, diskImg.byteOffset + diskImg.byteLength);
+      state.emulator = new V86Ctor({
+        wasm_path: `${V86_CDN}/v86.wasm`,
+        bios: { url: `${BIOS_CDN}/seabios.bin` },
+        vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
+        screen_container: screen,
+        hda: { buffer: buf },
+        memory_size: 32 * 1024 * 1024,
+        vga_memory_size: 8 * 1024 * 1024,
+        disable_keyboard: true,
+        disable_mouse: true,
+        disable_speaker: true,
+        autostart: true,
+      });
+
+      state.emulator.add_listener("emulator-ready", () => {
+        hideOverlay();
+        setEmuControls(true);
+        $("emu-badge").textContent = "Running";
+        $("emu-status").textContent = `Running @ ${emuSpeed}x`;
+        fitEmuScreen();
+      });
+      state.emulator.add_listener("screen-set-mode", fitEmuScreen);
+      state.emulator.add_listener("screen-set-size-text", () => {
+        $("emu-badge").textContent = "Text Mode";
+        fitEmuScreen();
+      });
+      state.emulator.add_listener("screen-set-size-graphical", ([w, h]) => {
+        $("emu-badge").textContent = `Running (${w}×${h})`;
+        fitEmuScreen();
+      });
+    }
+
+    function setBuildButtonsDisabled(disabled) {
+      $("btn-compile-boot").disabled = disabled || !state.encoded;
+      $("btn-encode-only").disabled = disabled;
+    }
+
+    // Uses already-encoded data if available; only encodes if missing
+    async function compileAndBoot() {
+      const jobId = ++state.jobSeq;
+      setBuildButtonsDisabled(true);
+      try {
+        let enc = state.encoded;
+        if (!enc) {
+          log("No encoded data yet - encoding frames...");
+          enc = await encodeAllFrames(jobId);
+          if (!enc || jobId !== state.jobSeq) return;
+        }
+
+        setProgress(65, "Compiling boot.asm + frames.bin with NASM-Wasm...");
+        log("Compiling already-encoded frames.bin with real NASM-Wasm...");
+        const { diskImg, extraSectors } = await compileAutoSized(enc.mode, enc.frameCount, enc.framesBin, enc.useNoScan);
+        if (jobId !== state.jobSeq) return;
+
+        state.diskImg = diskImg;
+        const codeDesc = extraSectors === 0 ? "512B (0 extra)" : `512B + ${extraSectors}×512B`;
+        $("stat-boot").textContent = `${codeDesc} • ${fmtBytes(diskImg.length)}`;
+        $("btn-dl-img").disabled = false;
+
+        setProgress(90, "Booting image in v86...");
+        log(`NASM compiled ${fmtBytes(diskImg.length)} (${codeDesc}). Booting in v86...`);
+        await bootInV86(diskImg);
+        setProgress(100, "Done - Running in v86", "bg-emerald-500");
+        log(`Running! Compiled with real NASM (${codeDesc}) without re-encoding.`);
+      } catch (err) {
+        console.error(err);
+        setProgress(100, "Error", "bg-rose-500");
+        log(err.message || String(err), true);
+      } finally {
+        setBuildButtonsDisabled(false);
+      }
+    }
+
+    async function runEncodeOnly() {
+      const jobId = ++state.jobSeq;
+      setBuildButtonsDisabled(true);
+      try {
+        const enc = await encodeAllFrames(jobId);
+        if (!enc || jobId !== state.jobSeq) return;
+        setProgress(100, "Encoded frames.bin - Ready to Compile & Boot", "bg-emerald-500");
+        log("Encoded frames.bin & generated boot.asm. Press 'Compile & Boot' to run.");
+      } catch (err) {
+        console.error(err);
+        setProgress(100, "Error", "bg-rose-500");
+        log(err.message || String(err), true);
+      } finally {
+        setBuildButtonsDisabled(false);
+      }
+    }
+
+    async function loadGifBytes(bytes, label = "GIF") {
+      const jobId = ++state.jobSeq;
+      setBuildButtonsDisabled(true);
+      try {
+        setProgress(0, `Parsing ${label}...`);
+        const frames = await extractGifFrames(bytes, jobId);
+        if (!frames || jobId !== state.jobSeq) return;
+        state.gifFramesRaw = frames;
+        const f0 = frames[0];
+        $("gif-meta").textContent = `${label} • ${f0.w}×${f0.h} • ${frames.length} frames`;
+        const enc = await encodeAllFrames(jobId);
+        if (!enc || jobId !== state.jobSeq) return;
+        setProgress(100, `Encoded ${label} (${frames.length} frames) - Ready to Compile & Boot`, "bg-emerald-500");
+        log(`Encoded ${label} (${frames.length} frames, ${f0.w}×${f0.h}). Press 'Compile & Boot' to run.`);
+      } catch (err) {
+        console.error(err);
+        setProgress(100, "Error", "bg-rose-500");
+        log(err.message || String(err), true);
+      } finally {
+        setBuildButtonsDisabled(false);
+      }
+    }
+
+    function downloadBytes(bytes, name) {
+      const blob = new Blob([bytes], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = name; a.click();
+      rawSetTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    $("btn-browse-gif").addEventListener("click", () => $("gif-input").click());
+    $("gif-input").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0]; e.target.value = "";
+      if (!f) return;
+      loadGifBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    });
+
+    const dz = $("drop-zone");
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("border-blue-500"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("border-blue-500"));
+    dz.addEventListener("drop", async (e) => {
+      e.preventDefault(); dz.classList.remove("border-blue-500");
+      const f = e.dataTransfer?.files?.[0];
+      if (!f) return;
+      loadGifBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    });
+
+    $("btn-demo-gif").addEventListener("click", () => loadGifBytes(makeDemoGif(), "demo.gif"));
+    $("btn-prev-toggle").addEventListener("click", () => {
+      state.previewPlaying = !state.previewPlaying;
+      $("btn-prev-toggle").textContent = state.previewPlaying ? "Pause" : "Play";
+      if (state.previewPlaying) startPreviewLoop(); else stopPreviewLoop();
+    });
+
+    $("opt-nasm-src").addEventListener("change", () => {
+      $("opt-nasm-custom").classList.toggle("hidden", $("opt-nasm-src").value !== "custom");
+    });
+
+    for (const id of [
+      "opt-mode", "opt-fit", "opt-crisp", "opt-dither", "opt-palmode",
+      "opt-pal-algo", "opt-max-colors", "opt-speed", "opt-fallback-ms", "opt-noscan"
+    ]) {
+      $(id).addEventListener("change", () => {
+        if (state.gifFramesRaw.length) runEncodeOnly();
+      });
+    }
+
+    $("btn-encode-only").addEventListener("click", runEncodeOnly);
+    $("btn-compile-boot").addEventListener("click", compileAndBoot);
+
+    $("pause-btn").addEventListener("click", () => {
+      if (!state.emulator) return;
+      state.isPaused = !state.isPaused;
+      if (state.isPaused) {
+        state.emulator.stop();
+        $("pause-btn").textContent = "▶ Resume";
+        $("emu-badge").textContent = "Paused";
+        $("emu-status").textContent = `Paused @ ${emuSpeed}x`;
+      } else {
+        state.emulator.run();
+        $("pause-btn").textContent = "⏸ Pause";
+        $("emu-badge").textContent = "Running";
+        $("emu-status").textContent = `Running @ ${emuSpeed}x`;
+      }
+    });
+
+    $("stop-btn").addEventListener("click", () => {
+      const screen = $("v86-screen-container");
+      screen.innerHTML = '<div id="vga_text"></div><canvas style="display:none"></canvas>';
+      stopEmulator('Stopped - press <span class="text-emerald-400 font-semibold">▶ Compile &amp; Boot (Encoded)</span> to run again.');
+    });
+
+    $("restart-btn").addEventListener("click", () => {
+      if (!state.emulator) return;
+      if (state.isPaused) {
+        state.isPaused = false;
+        $("pause-btn").textContent = "⏸ Pause";
+        state.emulator.run();
+      }
+      state.emulator.restart();
+      $("emu-badge").textContent = "Running";
+      $("emu-status").textContent = `Running @ ${emuSpeed}x`;
+    });
+
+    $("emu-speed").addEventListener("change", () => {
+      const v = parseFloat($("emu-speed").value) || 1;
+      setEmuClockSpeed(v);
+      if (state.emulator) {
+        $("emu-status").textContent = `${state.isPaused ? "Paused" : "Running"} @ ${v}x`;
+      }
+    });
+
+    $("btn-dl-img").addEventListener("click", () => state.diskImg && downloadBytes(state.diskImg, "gif_mbr.img"));
+    $("btn-dl-asm").addEventListener("click", () => state.encoded?.asmSource && downloadBytes(new TextEncoder().encode(state.encoded.asmSource), "boot.asm"));
+    $("btn-dl-bin").addEventListener("click", () => state.encoded?.framesBin && downloadBytes(state.encoded.framesBin, "frames.bin"));
+
+    loadGifBytes(makeDemoGif(), "demo.gif");
+  </script>
+</body>
+</html>
