@@ -127,9 +127,9 @@
               <label class="block font-semibold text-slate-300 mb-1">Fit &amp; Scaling</label>
               <div class="flex gap-2">
                 <select id="opt-fit" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
-                  <option value="contain" selected>Contain (Bars)</option>
+                  <option value="contain">Contain (Bars)</option>
                   <option value="cover">Cover (Crop)</option>
-                  <option value="stretch">Stretch</option>
+                  <option value="stretch" selected>Stretch</option>
                 </select>
                 <label class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-lg px-2.5 cursor-pointer">
                   <input id="opt-crisp" type="checkbox" checked class="accent-blue-500" />
@@ -156,9 +156,9 @@
                   <option value="frame">Per-Frame</option>
                 </select>
                 <select id="opt-dither" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
-                  <option value="bayer" selected>Ordered 4×4</option>
+                  <option value="bayer">Ordered 4×4</option>
                   <option value="fs">Floyd-Steinberg</option>
-                  <option value="none">No Dither</option>
+                  <option value="none" selected>No Dither</option>
                 </select>
               </div>
             </div>
@@ -179,7 +179,7 @@
               <label class="block font-semibold text-slate-300 mb-1">Delta Tol (0=Exact) / Yield N</label>
               <div class="flex gap-2">
                 <input id="opt-delta-tol" type="number" min="0" max="40" value="0" title="Temporal pixel tolerance (0 = lossless exact; try 4-12 for smaller noisy GIFs)" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
-                <input id="opt-yield-n" type="number" min="1" max="50" value="2" title="Yield to browser UI every N frames" class="w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+                <input id="opt-yield-n" type="number" min="1" max="50" value="5" title="Yield to browser UI every N frames" class="w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
               </div>
             </div>
 
