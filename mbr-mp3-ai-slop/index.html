@@ -1,0 +1,3234 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MP3 to BIOS/MBR Audio Builder (NASM + v86 / QEMU / Real HW)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8m-4-4v4'/><path d='M6 12V9m4 4V7m4 5V8m4 4v-2' stroke='%2310b981'/></svg>" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
+  <style>
+    @font-face {
+      font-family: "Perfect DOS VGA 437 Win";
+      src: url("https://cdn.jsdelivr.net/gh/spartrekus/8bits-fonts@master/Perfect%20DOS%20VGA%20437%20Win.ttf") format("truetype");
+      font-display: swap;
+    }
+    #emu-stage {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      position: relative;
+      overflow: hidden;
+      background: #000;
+    }
+    #v86-screen-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    #vga_text, #vga_text * {
+      white-space: pre !important;
+      font-family: "Perfect DOS VGA 437 Win", "Consolas", "Liberation Mono", monospace !important;
+      font-size: 16px !important;
+      line-height: 0.90 !important;
+      letter-spacing: -0.8px !important;
+      font-variant-ligatures: none !important;
+      -webkit-font-smoothing: none;
+      text-rendering: optimizeSpeed;
+    }
+    #vga_text {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max-content !important;
+      max-width: none !important;
+      transform-origin: center center;
+    }
+    #v86-screen-container canvas {
+      position: absolute;
+      inset: 0;
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain;
+      transform: none !important;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      background: #000;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans p-4">
+  <div class="max-w-[1550px] mx-auto flex flex-col gap-4">
+    <header class="bg-slate-900 border border-slate-800 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight text-blue-400">MP3 → 16-bit Real-Mode MBR Audio Builder (SB16 / PIT Synth / AC97 / HDA)</h1>
+        <p class="text-xs text-slate-400">
+          Browser MP3 decode, IMA ADPCM / μ-Law / PCM / FFT PIT Mode 3 Chiptune Synth, live 0xB800 Spectrum UI, NASM-Wasm, v86, QEMU &amp; Real BIOS.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-demo-audio" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Load Demo Track</button>
+        <button id="btn-browse-audio" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500">Upload .MP3 / Audio</button>
+        <input id="audio-input" type="file" accept=".mp3,.wav,.ogg,.flac,.m4a,audio/*" class="hidden" />
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <!-- Left: Encoded Waveform Preview & Compression Settings -->
+      <div class="xl:col-span-5 flex flex-col gap-4">
+        <div id="drop-zone" class="bg-slate-900 border-2 border-dashed border-slate-700 hover:border-blue-500 rounded-xl p-4 flex flex-col gap-3 transition-colors">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span class="font-semibold text-slate-200">Post-Compression Preview (Exact MBR Audio)</span>
+            <span id="audio-meta" class="font-mono">No audio loaded</span>
+          </div>
+          <div class="bg-black rounded-lg border border-slate-800 flex items-center justify-center min-h-[190px] overflow-hidden p-2 relative">
+            <canvas id="wave-canvas" width="600" height="170" class="w-full h-[170px] block"></canvas>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <button id="btn-prev-toggle" disabled class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 font-semibold disabled:opacity-40">▶ Play Preview</button>
+              <button id="btn-prev-stop" disabled class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 font-semibold disabled:opacity-40">⏹</button>
+              <span id="time-indicator" class="font-mono text-slate-400">0.00s / 0.00s</span>
+            </div>
+            <span id="codec-info" class="font-mono text-slate-400">-</span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-3 text-xs">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Audio Hardware Target</label>
+              <select id="opt-mode" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono">
+                <optgroup label="Sound Blaster 16 (v86, QEMU -device sb16, Retro ISA)">
+                  <option value="SB16_16M" selected>SB16 16-bit Signed Mono (DMA5)</option>
+                  <option value="SB16_16S">SB16 16-bit Signed Stereo (DMA5)</option>
+                  <option value="SB16_8M">SB16 / SBPro 8-bit Mono (DMA1)</option>
+                  <option value="SB16_8S">SB16 / SBPro 8-bit Stereo (DMA1)</option>
+                </optgroup>
+                <optgroup label="PC Speaker (v86, QEMU pcspk, &amp; Real BIOS)">
+                  <option value="PCSPK_PIT3">PC Speaker Square-Wave Synth (PIT Mode 3)</option>
+                  <option value="PCSPK_PWM">PC Speaker 1-bit PWM (86Box / Real Piezo Only)</option>
+                </optgroup>
+                <optgroup label="PCI / Real Hardware &amp; QEMU / VirtualBox">
+                  <option value="AC97_16S">Intel AC97 16-bit Stereo (QEMU/VBox/98-07 PC)</option>
+                  <option value="HDA_16S">Intel HD Audio 16-bit Stereo (QEMU/Real 06+ PC)</option>
+                </optgroup>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Compression / Synth Mode</label>
+              <select id="opt-codec" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono">
+                <option value="adpcm" selected>IMA ADPCM 4b (or PIT Arpeggio)</option>
+                <option value="ulaw">μ-Law 8b (or PIT Arpeggio)</option>
+                <option value="pcm">Raw PCM (or PIT Pure Melody)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Target Sample / PIT Update Rate</label>
+              <select id="opt-rate" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono">
+                <option value="8000">8,000 Hz (PIT: 60 Hz)</option>
+                <option value="11025">11,025 Hz (PIT: 60 Hz)</option>
+                <option value="16000">16,000 Hz (PIT: 100 Hz)</option>
+                <option value="22050" selected>22,050 Hz (PIT: 100 Hz • Rec)</option>
+                <option value="32000">32,000 Hz (PIT: 120 Hz)</option>
+                <option value="44100">44,100 Hz (PIT: 120 Hz • HDA)</option>
+                <option value="48000">48,000 Hz (PIT: 120 Hz • AC97/HDA)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Speed &amp; Trim Max Secs</label>
+              <div class="flex gap-2">
+                <select id="opt-speed" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2">
+                  <option value="0.75">0.75×</option>
+                  <option value="1" selected>1.0× Native</option>
+                  <option value="1.25">1.25×</option>
+                  <option value="1.5">1.5×</option>
+                </select>
+                <input id="opt-trim-sec" type="number" min="1" max="600" placeholder="Full" title="Limit duration in seconds (blank = full MP3)" class="w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Silence Fold Threshold (0=Off)</label>
+              <input id="opt-sil-thresh" type="number" min="0" max="2000" value="48" title="16-bit amplitude gate below which audio folds to silence (increase for noisy MP3s in PIT Mode 3)" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Yield Every N Blocks</label>
+              <input id="opt-yield-n" type="number" min="5" max="200" value="32" title="Yield to UI thread every N audio blocks during encoding" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="block font-semibold text-slate-300 mb-1">NASM-Wasm Source</label>
+              <select id="opt-nasm-src" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2">
+                <option value="https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm" selected>GitHub CDN (WorkbenchNP2 2.16.03)</option>
+                <option value=".">Local Hosted (./nasm.js)</option>
+                <option value="custom">Custom URL...</option>
+              </select>
+              <input id="opt-nasm-custom" type="text" placeholder="https://.../nasm-folder" class="hidden mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg p-1.5 font-mono" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4 pt-1 text-slate-300">
+            <label class="flex items-center gap-2 cursor-pointer" title="Scales peak amplitude to -0.5 dB before compressing/analyzing">
+              <input id="opt-normalize" type="checkbox" checked class="accent-blue-500" />
+              <span>Normalize (-0.5 dB)</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer" title="Applies triangular dither / error shaping when quantizing to 8-bit or 6-bit PWM">
+              <input id="opt-dither" type="checkbox" checked class="accent-blue-500" />
+              <span>Quantization Dither</span>
+            </label>
+          </div>
+
+          <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
+            <button id="btn-compile-boot" disabled class="flex-1 min-w-[170px] py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-sm disabled:opacity-40" title="Compiles already-encoded audio.bin with NASM and boots in v86 (or builds .img for QEMU/Real HW)">
+              ▶ Compile &amp; Boot (Encoded)
+            </button>
+            <button id="btn-compile-only" disabled class="py-2.5 px-3 rounded-lg bg-blue-700 hover:bg-blue-600 font-semibold disabled:opacity-40" title="Assemble .img for QEMU / VirtualBox / USB without booting v86">
+              Build .IMG Only
+            </button>
+            <button id="btn-encode-only" class="py-2.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 font-semibold disabled:opacity-50">
+              Re-Encode
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: v86 Emulator + Progress + Stats + ASM/Downloads -->
+      <div class="xl:col-span-7 flex flex-col gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-sm">v86 x86 Emulator (SeaBIOS + SB16 + PIT Mode 3)</span>
+              <span id="emu-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">Idle</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-dl-img" disabled class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40">Download audio_mbr.img</button>
+              <button id="btn-dl-asm" disabled class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40">boot.asm</button>
+              <button id="btn-dl-bin" disabled class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40">audio.bin</button>
+            </div>
+          </div>
+
+          <div class="border border-slate-800 rounded-lg overflow-hidden bg-black">
+            <div id="emu-stage">
+              <div id="v86-screen-container">
+                <div id="vga_text"></div>
+                <canvas style="display:none"></canvas>
+              </div>
+              <div id="emu-overlay" class="absolute inset-0 bg-black/90 flex flex-col items-center justify-center gap-2 p-6 text-center z-10">
+                <div class="text-sm font-bold text-slate-100">Emulator Idle - Ready to Boot</div>
+                <div id="overlay-msg" class="text-xs text-slate-400 max-w-md">
+                  Press <span class="text-emerald-400 font-semibold">▶ Compile &amp; Boot (Encoded)</span> to run SB16 or PC Speaker PIT Mode 3 in v86, or select <span class="text-blue-400 font-semibold">AC97 / Intel HDA</span> and click <span class="text-blue-400 font-semibold">Build .IMG Only</span> for QEMU / real hardware.
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-950 border-t border-slate-800 text-xs">
+              <span id="emu-status" class="font-mono text-slate-400">Ready</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="pause-btn" disabled class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40 font-semibold">⏸ Pause</button>
+                <button id="stop-btn" disabled class="px-2.5 py-1 rounded bg-rose-900/60 hover:bg-rose-800/70 border border-rose-700/60 disabled:opacity-40 font-semibold">⏹ Stop</button>
+                <button id="restart-btn" disabled class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-40 font-semibold">↻ Restart</button>
+                <label class="flex items-center gap-1.5 text-slate-300">
+                  <span>Timer Speed:</span>
+                  <select id="emu-speed" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono">
+                    <option value="0.5">0.5x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2x</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex flex-col gap-1.5">
+            <div class="flex justify-between items-center text-[11px] font-mono">
+              <span id="prog-label" class="text-slate-300">Idle</span>
+              <span id="prog-pct" class="text-blue-400 font-bold">0%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="prog-bar" class="h-full bg-blue-500 transition-all duration-100" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">RAW 16-BIT PCM</div>
+              <div id="stat-raw" class="font-bold">-</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">COMPRESSED DATA</div>
+              <div id="stat-comp" class="font-bold text-emerald-400">-</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">BOOT CODE / SECTORS</div>
+              <div id="stat-boot" class="font-bold">-</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+              <div class="text-slate-500 text-[10px]">BLOCKS / BITRATE</div>
+              <div id="stat-blocks" class="font-bold">-</div>
+            </div>
+          </div>
+
+          <div id="status-log" class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs font-mono text-emerald-400 whitespace-pre-wrap max-h-32 overflow-auto">Ready.</div>
+
+          <details class="bg-slate-950 border border-slate-800 rounded-lg">
+            <summary class="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-300 select-none">Inspect Generated NASM Source (boot.asm)</summary>
+            <pre id="asm-preview" class="p-3 text-[11px] leading-relaxed font-mono text-slate-300 max-h-72 overflow-auto border-t border-slate-800"></pre>
+          </details>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const rawSetTimeout = window.setTimeout.bind(window);
+    const yieldFrame = () => new Promise((r) => rawSetTimeout(r, 0));
+
+    let emuSpeed = 1.0;
+    const origPerfNow = performance.now.bind(performance);
+    let perfRealBase = origPerfNow();
+    let perfVirtBase = perfRealBase;
+    performance.now = () => perfVirtBase + (origPerfNow() - perfRealBase) * emuSpeed;
+
+    const origDateNow = Date.now.bind(Date);
+    let dateRealBase = origDateNow();
+    let dateVirtBase = dateRealBase;
+    Date.now = () => Math.floor(dateVirtBase + (origDateNow() - dateRealBase) * emuSpeed);
+
+    function setEmuClockSpeed(nextSpeed) {
+      const pNow = origPerfNow();
+      perfVirtBase += (pNow - perfRealBase) * emuSpeed;
+      perfRealBase = pNow;
+      const dNow = origDateNow();
+      dateVirtBase += (dNow - dateRealBase) * emuSpeed;
+      dateRealBase = dNow;
+      emuSpeed = nextSpeed;
+    }
+
+    window.setTimeout = function (fn, delay = 0, ...args) {
+      if (emuSpeed === 1 || typeof fn !== "function") return rawSetTimeout(fn, delay, ...args);
+      const scaled = Math.max(0, (Number(delay) || 0) / emuSpeed);
+      return rawSetTimeout(fn, scaled, ...args);
+    };
+
+    const V86_CDN = "https://cdn.jsdelivr.net/npm/v86@0.5.476/build";
+    const BIOS_CDN = "https://cdn.jsdelivr.net/gh/copy/v86@master/bios";
+
+    const AUDIO_MODES = {
+      "SB16_16M":   { label: "SB16 16-bit Signed Mono",     hwType: "sb16",  is16: 1, channels: 1, blockFrames: 2048, halfBytes: 4096, v86Ok: true,  qemuHint: "-device sb16,audiodev=snd0" },
+      "SB16_16S":   { label: "SB16 16-bit Signed Stereo",   hwType: "sb16",  is16: 1, channels: 2, blockFrames: 1024, halfBytes: 4096, v86Ok: true,  qemuHint: "-device sb16,audiodev=snd0" },
+      "SB16_8M":    { label: "SB16 8-bit Unsigned Mono",    hwType: "sb16",  is16: 0, channels: 1, blockFrames: 2048, halfBytes: 2048, v86Ok: true,  qemuHint: "-device sb16,audiodev=snd0" },
+      "SB16_8S":    { label: "SB16 8-bit Unsigned Stereo",  hwType: "sb16",  is16: 0, channels: 2, blockFrames: 2048, halfBytes: 4096, v86Ok: true,  qemuHint: "-device sb16,audiodev=snd0" },
+      "PCSPK_PIT3": { label: "PC Speaker PIT Mode 3 Synth", hwType: "pit3",  is16: 1, channels: 1, blockFrames: 2048, halfBytes: 4096, v86Ok: true,  qemuHint: "-machine pcspk-audiodev=snd0" },
+      "PCSPK_PWM":  { label: "PC Speaker 1-bit PWM",        hwType: "pcspk", is16: 0, channels: 1, blockFrames: 2048, halfBytes: 2048, v86Ok: false, qemuHint: "(Real motherboard piezo / 86Box / DOSBox-X only)" },
+      "AC97_16S":   { label: "Intel AC97 16-bit Stereo",    hwType: "ac97",  is16: 1, channels: 2, blockFrames: 1024, halfBytes: 4096, v86Ok: false, qemuHint: "-device AC97,audiodev=snd0" },
+      "HDA_16S":    { label: "Intel HD Audio 16-bit Stereo",hwType: "hda",   is16: 1, channels: 2, blockFrames: 1024, halfBytes: 4096, v86Ok: false, qemuHint: "-device intel-hda -device hda-output,audiodev=snd0" },
+    };
+
+    const HDA_FMT_MAP = {
+      8000:  0x0511,
+      11025: 0x4311,
+      16000: 0x0211,
+      22050: 0x4111,
+      32000: 0x0A11,
+      44100: 0x4011,
+      48000: 0x0011,
+    };
+
+    const IMA_INDEX_TABLE = new Int8Array([-1, -1, -1, -1, 2, 4, 6, 8]);
+    const IMA_STEP_TABLE = new Uint16Array([
+      7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
+      34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+      157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658,
+      724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
+      3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+      15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+    ]);
+
+    const ULAW_DECODE_TABLE = new Int16Array(256);
+    (function initUlawTable() {
+      for (let i = 0; i < 256; i++) {
+        const u = (~i) & 0xFF;
+        const sign = (u & 0x80) !== 0;
+        const exp = (u >> 4) & 0x07;
+        const mant = u & 0x0F;
+        let sample = ((mant << 3) + 0x84) << exp;
+        sample -= 0x84;
+        ULAW_DECODE_TABLE[i] = sign ? -sample : sample;
+      }
+    })();
+
+    function encodeUlawSample(s16) {
+      let sign = 0;
+      let sample = s16;
+      if (sample < 0) {
+        sign = 0x80;
+        sample = -sample;
+      }
+      if (sample > 32635) sample = 32635;
+      sample += 0x84;
+      let exp = 7;
+      for (let mask = 0x4000; (sample & mask) === 0 && exp > 0; exp--, mask >>= 1) {}
+      const mant = (sample >> (exp + 3)) & 0x0F;
+      return (~(sign | (exp << 4) | mant)) & 0xFF;
+    }
+
+    const state = {
+      sourceAudio: null,
+      encoded: null,
+      diskImg: null,
+      emulator: null,
+      isPaused: false,
+      nasmCache: new Map(),
+      jobSeq: 0,
+      audioCtx: null,
+      previewSource: null,
+      previewPlaying: false,
+      previewStartCtxTime: 0,
+      previewRaf: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function ensureAudioCtx() {
+      if (!state.audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AC();
+      }
+      if (state.audioCtx.state === "suspended") {
+        state.audioCtx.resume().catch(() => {});
+      }
+      return state.audioCtx;
+    }
+
+    function unlockWebAudio() {
+      try {
+        const ctx = ensureAudioCtx();
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch (_) {}
+    }
+
+    function setProgress(pct, label, color = "bg-blue-500") {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      $("prog-label").textContent = label;
+      $("prog-pct").textContent = `${clamped}%`;
+      $("prog-bar").className = `h-full transition-all duration-100 ${color}`;
+      $("prog-bar").style.width = `${clamped}%`;
+    }
+
+    function log(msg, isErr = false) {
+      const el = $("status-log");
+      el.textContent = msg;
+      el.className = `bg-slate-950 border rounded-lg p-2.5 text-xs font-mono whitespace-pre-wrap max-h-32 overflow-auto ${
+        isErr ? "border-rose-700 text-rose-400" : "border-slate-800 text-emerald-400"
+      }`;
+    }
+
+    function fmtBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function makeDemoAudio() {
+      const sr = 44100;
+      const dur = 6.5;
+      const len = Math.floor(sr * dur);
+      const left = new Float32Array(len);
+      const right = new Float32Array(len);
+      const chords = [
+        [220.00, 261.63, 329.63, 440.00],
+        [174.61, 220.00, 261.63, 349.23],
+        [130.81, 164.81, 196.00, 261.63],
+        [196.00, 246.94, 293.66, 392.00],
+      ];
+      const stepDur = 0.145;
+
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        if (t > 6.0) { left[i] = 0; right[i] = 0; continue; }
+
+        const step = Math.floor(t / stepDur);
+        const stepT = t - step * stepDur;
+        const bar = Math.floor(step / 16) % chords.length;
+        const ch = chords[bar];
+
+        const bassFreq = ch[0] * 0.5;
+        const bassEnv = Math.exp(-stepT * 6.5);
+        const bassPhase = (t * bassFreq) % 1;
+        const bass = ((bassPhase * 2 - 1) * 0.4 + Math.sin(2 * Math.PI * bassFreq * t) * 0.6) * bassEnv * 0.42;
+
+        const arpNote = ch[(step % 4)];
+        const arpEnv = Math.exp(-stepT * 14);
+        const arpL = Math.sin(2 * Math.PI * arpNote * t + Math.sin(2 * Math.PI * arpNote * 2 * t) * 0.5) * arpEnv * 0.28;
+        const arpR = Math.sin(2 * Math.PI * arpNote * 1.004 * t + Math.sin(2 * Math.PI * arpNote * 2 * t) * 0.5) * arpEnv * 0.28;
+
+        let drum = 0;
+        const beatT = t % (stepDur * 4);
+        if (beatT < 0.15) {
+          const kFreq = 150 * Math.exp(-beatT * 28) + 42;
+          drum += Math.sin(2 * Math.PI * kFreq * beatT) * Math.exp(-beatT * 16) * 0.55;
+        }
+        const snareT = (t + stepDur * 4) % (stepDur * 8);
+        if (snareT < 0.14 && step >= 4) {
+          const noise = Math.sin(i * 12.9898) * 43758.5453;
+          const n = (noise - Math.floor(noise)) * 2 - 1;
+          drum += (n * 0.5 + Math.sin(2 * Math.PI * 190 * snareT) * 0.4) * Math.exp(-snareT * 24) * 0.32;
+        }
+
+        const fadeOut = t > 5.6 ? Math.max(0, (6.0 - t) / 0.4) : 1.0;
+        left[i] = Math.tanh((bass + arpL + drum) * fadeOut);
+        right[i] = Math.tanh((bass + arpR + drum) * fadeOut);
+      }
+
+      return { name: "demo_synthwave.mp3", sampleRate: sr, channels: [left, right], duration: dur };
+    }
+
+    async function resampleAudio(srcAudio, targetRate, targetChannels, speed, trimSec) {
+      const maxDur = trimSec > 0 ? Math.min(srcAudio.duration, trimSec) : srcAudio.duration;
+      const outDur = Math.max(0.1, maxDur / speed);
+      const outFrames = Math.max(1, Math.floor(outDur * targetRate));
+
+      const offline = new OfflineAudioContext(targetChannels, outFrames, targetRate);
+      const srcLen = Math.max(1, Math.floor(maxDur * srcAudio.sampleRate));
+      const buf = offline.createBuffer(srcAudio.channels.length, srcLen, srcAudio.sampleRate);
+      for (let c = 0; c < srcAudio.channels.length; c++) {
+        buf.copyToChannel(srcAudio.channels[c].subarray(0, srcLen), c);
+      }
+      const node = offline.createBufferSource();
+      node.buffer = buf;
+      node.playbackRate.value = speed;
+      node.connect(offline.destination);
+      node.start(0);
+
+      const rendered = await offline.startRendering();
+      const chs = [];
+      for (let c = 0; c < targetChannels; c++) {
+        chs.push(new Float32Array(rendered.getChannelData(c)));
+      }
+      return chs;
+    }
+
+    // ---------------- Radix-2 FFT + PIT Mode 3 Chiptune Synth Encoder ----------------
+    function fftRadix2(re, im) {
+      const n = re.length;
+      for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          let t = re[i]; re[i] = re[j]; re[j] = t;
+          t = im[i]; im[i] = im[j]; im[j] = t;
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const ang = (-2 * Math.PI) / len;
+        const wlenRe = Math.cos(ang), wlenIm = Math.sin(ang);
+        const half = len >> 1;
+        for (let i = 0; i < n; i += len) {
+          let wRe = 1, wIm = 0;
+          for (let j = 0; j < half; j++) {
+            const uRe = re[i + j], uIm = im[i + j];
+            const vRe = re[i + j + half] * wRe - im[i + j + half] * wIm;
+            const vIm = re[i + j + half] * wIm + im[i + j + half] * wRe;
+            re[i + j] = uRe + vRe;
+            im[i + j] = uIm + vIm;
+            re[i + j + half] = uRe - vRe;
+            im[i + j + half] = uIm - vIm;
+            const nextWRe = wRe * wlenRe - wIm * wlenIm;
+            wIm = wRe * wlenIm + wIm * wlenRe;
+            wRe = nextWRe;
+          }
+        }
+      }
+    }
+
+    async function encodePitMode3(jobId, modeKey, mode, codec, selectedRate, speed, trimSec, silThresh, normalize, yieldN) {
+      const analysisRate = 22050;
+      const pitHz = selectedRate <= 11025 ? 60 : selectedRate <= 22050 ? 100 : 120;
+      const frameUs = Math.round(1000000 / pitHz);
+      const useArpeggio = codec !== "pcm";
+
+      setProgress(10, `Resampling for FFT PIT Mode 3 analysis (${pitHz} Hz updates)...`);
+      await yieldFrame();
+      if (jobId !== state.jobSeq) return null;
+
+      const chFloat = await resampleAudio(state.sourceAudio, analysisRate, 1, speed, trimSec);
+      if (jobId !== state.jobSeq) return null;
+
+      const samples = chFloat[0];
+      let gain = 1.0;
+      if (normalize) {
+        let peak = 0;
+        for (let i = 0; i < samples.length; i++) {
+          const a = Math.abs(samples[i]);
+          if (a > peak) peak = a;
+        }
+        if (peak > 1e-4) gain = 0.944 / peak;
+      }
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.max(-1, Math.min(1, samples[i] * gain));
+
+      const fftSize = 2048;
+      const hann = new Float32Array(fftSize);
+      for (let i = 0; i < fftSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
+
+      const hop = Math.max(1, Math.round(analysisRate / pitHz));
+      const frameCount = Math.max(1, Math.ceil(samples.length / hop));
+      const re = new Float32Array(fftSize);
+      const im = new Float32Array(fftSize);
+      const mag = new Float32Array(fftSize >> 1);
+
+      const minBin = Math.max(2, Math.floor((70 * fftSize) / analysisRate));
+      const maxBin = Math.min((fftSize >> 1) - 2, Math.ceil((3800 * fftSize) / analysisRate));
+      const ampThresh = silThresh / 32767;
+
+      const divs = new Uint16Array(frameCount);
+      let prevDiv = 0;
+
+      for (let f = 0; f < frameCount; f++) {
+        if (jobId !== state.jobSeq) return null;
+        const center = f * hop;
+        const start = center - (fftSize >> 1);
+
+        let energySum = 0;
+        let hopPeak = 0;
+        for (let i = 0; i < hop; i++) {
+          const idx = center + i;
+          const v = idx >= 0 && idx < samples.length ? Math.abs(samples[idx]) : 0;
+          if (v > hopPeak) hopPeak = v;
+        }
+        for (let i = 0; i < fftSize; i++) {
+          const idx = start + i;
+          const v = idx >= 0 && idx < samples.length ? samples[idx] : 0;
+          energySum += v * v;
+          re[i] = v * hann[i];
+          im[i] = 0;
+        }
+        const rms = Math.sqrt(energySum / fftSize);
+
+        if (hopPeak <= ampThresh || rms <= ampThresh * 0.5) {
+          divs[f] = 0;
+          prevDiv = 0;
+        } else {
+          let maxMag = 0;
+          fftRadix2(re, im);
+          for (let k = minBin; k <= maxBin; k++) {
+            const hz = (k * analysisRate) / fftSize;
+            // Mild perceptual curve emphasizing musical fundamentals (140 Hz - 1800 Hz)
+            const weight = hz < 140 ? 0.72 : hz > 1800 ? 0.65 : 1.0;
+            const m = Math.hypot(re[k], im[k]) * weight;
+            mag[k] = m;
+            if (m > maxMag) maxMag = m;
+          }
+
+          // Collect local spectral peaks
+          const peaks = [];
+          for (let k = minBin + 1; k < maxBin; k++) {
+            const m = mag[k];
+            if (m > maxMag * 0.18 && m >= mag[k - 1] && m >= mag[k + 1]) {
+              const denom = mag[k - 1] - 2 * m + mag[k + 1];
+              const delta = Math.abs(denom) > 1e-6 ? Math.max(-0.5, Math.min(0.5, 0.5 * (mag[k - 1] - mag[k + 1]) / denom)) : 0;
+              const freq = ((k + delta) * analysisRate) / fftSize;
+              peaks.push({ freq, m });
+            }
+          }
+          peaks.sort((a, b) => b.m - a.m);
+
+          let chosenFreq = 0;
+          if (peaks.length > 0) {
+            const p0 = peaks[0];
+            // Pick a secondary non-octave harmony peak for chiptune arpeggio when enabled
+            let p1 = null;
+            if (useArpeggio && peaks.length > 1) {
+              for (let i = 1; i < peaks.length; i++) {
+                const ratio = peaks[i].freq > p0.freq ? peaks[i].freq / p0.freq : p0.freq / peaks[i].freq;
+                const isOctave = Math.abs(ratio - 2.0) < 0.08 || Math.abs(ratio - 4.0) < 0.15;
+                if (!isOctave && ratio > 1.12 && peaks[i].m >= p0.m * 0.42) {
+                  p1 = peaks[i];
+                  break;
+                }
+              }
+            }
+            chosenFreq = (p1 && (f & 1) === 1) ? p1.freq : p0.freq;
+          }
+
+          if (chosenFreq < 55) {
+            divs[f] = 0;
+          } else {
+            let d = Math.max(119, Math.min(65535, Math.round(1193182 / chosenFreq)));
+            // Slight hysteresis (~1.5%) in pure melody mode to avoid jitter and boost RLE compression
+            if (!useArpeggio && prevDiv > 0 && Math.abs(d - prevDiv) <= Math.max(2, prevDiv * 0.015)) {
+              d = prevDiv;
+            }
+            divs[f] = d;
+            prevDiv = d;
+          }
+        }
+
+        if ((f + 1) % (yieldN * 4) === 0 || f === frameCount - 1) {
+          setProgress(15 + ((f + 1) / frameCount) * 70, `Extracting PIT notes (${f + 1}/${frameCount})...`);
+          await yieldFrame();
+        }
+      }
+
+      if (jobId !== state.jobSeq) return null;
+
+      // RLE encode [run_len (uint8, 1..255), pit_div (uint16 LE)]
+      const rle = [];
+      let idx = 0;
+      while (idx < frameCount) {
+        const val = divs[idx];
+        let run = 1;
+        while (run < 255 && idx + run < frameCount && divs[idx + run] === val) run++;
+        rle.push({ run, div: val });
+        idx += run;
+      }
+
+      const packetCount = rle.length;
+      const audioBin = new Uint8Array(packetCount * 3);
+      const dv = new DataView(audioBin.buffer);
+      let silentPkts = 0;
+      for (let i = 0; i < packetCount; i++) {
+        audioBin[i * 3] = rle[i].run;
+        dv.setUint16(i * 3 + 1, rle[i].div, true);
+        if (rle[i].div === 0) silentPkts++;
+      }
+
+      // Synthesize exact square-wave preview buffer @ 22,050 Hz
+      const previewFrames = frameCount * hop;
+      const decodedPreview = new Int16Array(previewFrames);
+      let phase = 0;
+      for (let f = 0; f < frameCount; f++) {
+        const d = divs[f];
+        const base = f * hop;
+        if (d === 0) {
+          phase = 0;
+          continue;
+        }
+        const freq = 1193182 / d;
+        const step = freq / analysisRate;
+        for (let i = 0; i < hop; i++) {
+          phase += step;
+          if (phase >= 1) phase -= Math.floor(phase);
+          decodedPreview[base + i] = phase < 0.5 ? 11000 : -11000;
+        }
+      }
+
+      const durationSec = (frameCount * frameUs) / 1000000;
+      const rawBytes16 = samples.length * 2;
+      const ratioPct = ((audioBin.length / Math.max(1, rawBytes16)) * 100).toFixed(1);
+      const kbps = ((audioBin.length * 8) / Math.max(0.01, durationSec) / 1000).toFixed(1);
+      const cleanName = state.sourceAudio.name.replace(/[^\x20-\x7E]/g, "_").slice(0, 26);
+      const styleLabel = useArpeggio ? `PIT-3 Arp ${pitHz}Hz` : `PIT-3 Lead ${pitHz}Hz`;
+      const infoLine = `${cleanName} | ${styleLabel} | ${packetCount} pkts | ${ratioPct}%`;
+
+      const asmSource = generateAudioBootAsm(modeKey, codec, pitHz, packetCount, audioBin.length, 1, infoLine, null, frameUs);
+
+      state.encoded = {
+        modeKey,
+        mode,
+        codec,
+        rate: analysisRate,
+        pitHz,
+        frameUs,
+        blockCount: packetCount,
+        audioBin,
+        decodedPreview,
+        durationSec,
+        infoLine,
+        asmSource,
+      };
+
+      drawWaveform(0);
+      $("time-indicator").textContent = `0.00s / ${durationSec.toFixed(2)}s`;
+      $("codec-info").textContent = `${styleLabel} • ${kbps} kbps`;
+      $("stat-raw").textContent = fmtBytes(rawBytes16);
+      $("stat-comp").textContent = `${fmtBytes(audioBin.length)} (${ratioPct}%)`;
+      $("stat-blocks").textContent = `${packetCount} pkts (${silentPkts} sil) • ${kbps}k`;
+
+      $("asm-preview").textContent = asmSource;
+      $("btn-dl-asm").disabled = false;
+      $("btn-dl-bin").disabled = false;
+      $("btn-compile-boot").disabled = false;
+      $("btn-compile-only").disabled = false;
+      $("btn-prev-toggle").disabled = false;
+      $("btn-prev-stop").disabled = false;
+
+      return state.encoded;
+    }
+
+    function encodeImaAdpcmChannel(pcm16, startIdx, stepStride, frameCount) {
+      let predictor = pcm16[startIdx] || 0;
+      let index = 0;
+      const hdr = new Uint8Array(4);
+      const dv = new DataView(hdr.buffer);
+      dv.setInt16(0, predictor, true);
+      hdr[2] = index;
+      hdr[3] = 0;
+
+      const nibbles = new Uint8Array(frameCount >> 1);
+      for (let i = 0; i < frameCount; i++) {
+        const target = pcm16[startIdx + i * stepStride];
+        let step = IMA_STEP_TABLE[index];
+        let diff = target - predictor;
+        let nibble = 0;
+        if (diff < 0) {
+          nibble = 8;
+          diff = -diff;
+        }
+        let delta = step >> 3;
+        if (diff >= step) {
+          nibble |= 4;
+          diff -= step;
+          delta += step;
+        }
+        step >>= 1;
+        if (diff >= step) {
+          nibble |= 2;
+          diff -= step;
+          delta += step;
+        }
+        step >>= 1;
+        if (diff >= step) {
+          nibble |= 1;
+          delta += step;
+        }
+
+        if (nibble & 8) predictor -= delta;
+        else predictor += delta;
+        if (predictor > 32767) predictor = 32767;
+        else if (predictor < -32768) predictor = -32768;
+
+        index += IMA_INDEX_TABLE[nibble & 7];
+        if (index < 0) index = 0;
+        else if (index > 88) index = 88;
+
+        if ((i & 1) === 0) nibbles[i >> 1] = nibble;
+        else nibbles[i >> 1] |= (nibble << 4);
+      }
+
+      const out = new Uint8Array(4 + nibbles.length);
+      out.set(hdr, 0);
+      out.set(nibbles, 4);
+      return out;
+    }
+
+    function decodeImaAdpcmChannel(bytes, off, frameCount, outArr, outStart, outStride) {
+      const dv = new DataView(bytes.buffer, bytes.byteOffset + off, 4);
+      let predictor = dv.getInt16(0, true);
+      let index = Math.min(88, Math.max(0, bytes[off + 2]));
+      let p = off + 4;
+
+      for (let i = 0; i < frameCount; i++) {
+        const b = bytes[p + (i >> 1)];
+        const nibble = (i & 1) === 0 ? (b & 0x0F) : ((b >> 4) & 0x0F);
+        const step = IMA_STEP_TABLE[index];
+        let delta = step >> 3;
+        if (nibble & 1) delta += step >> 2;
+        if (nibble & 2) delta += step >> 1;
+        if (nibble & 4) delta += step;
+
+        if (nibble & 8) predictor -= delta;
+        else predictor += delta;
+        if (predictor > 32767) predictor = 32767;
+        else if (predictor < -32768) predictor = -32768;
+
+        index += IMA_INDEX_TABLE[nibble & 7];
+        if (index < 0) index = 0;
+        else if (index > 88) index = 88;
+
+        outArr[outStart + i * outStride] = predictor;
+      }
+      return p + (frameCount >> 1);
+    }
+
+    function hardwareQuantize16(s16, mode, useDither, errRef, ch) {
+      if (mode.is16) return s16;
+      const err = useDither ? errRef[ch] : 0;
+      const val = s16 + err;
+      if (mode.hwType === "pcspk") {
+        const q6 = Math.max(0, Math.min(63, Math.round(((val + 32768) * 63) / 65535)));
+        const rec = Math.round((q6 / 63) * 65535 - 32768);
+        if (useDither) errRef[ch] = (val - rec) * 0.5;
+        return rec;
+      }
+      const u8 = Math.max(0, Math.min(255, Math.round((val + 32768) / 257)));
+      const rec = (u8 - 128) * 256;
+      if (useDither) errRef[ch] = (val - rec) * 0.5;
+      return rec;
+    }
+
+    async function encodeAllAudio(jobId) {
+      if (!state.sourceAudio) throw new Error("Load an MP3 or audio file first.");
+
+      const modeKey = $("opt-mode").value;
+      const mode = AUDIO_MODES[modeKey];
+      const codec = $("opt-codec").value;
+      const rate = parseInt($("opt-rate").value, 10) || 22050;
+      const speed = parseFloat($("opt-speed").value) || 1.0;
+      const trimVal = $("opt-trim-sec").value.trim();
+      const trimSec = trimVal ? Math.max(1, parseFloat(trimVal)) : 0;
+      const silThresh = Math.max(0, parseInt($("opt-sil-thresh").value, 10) || 0);
+      const normalize = $("opt-normalize").checked;
+      const useDither = $("opt-dither").checked;
+      const yieldN = Math.max(5, parseInt($("opt-yield-n").value, 10) || 32);
+
+      stopPreviewAudio();
+      state.encoded = null;
+      $("btn-compile-boot").disabled = true;
+      $("btn-compile-only").disabled = true;
+
+      if (mode.hwType === "pit3") {
+        return encodePitMode3(jobId, modeKey, mode, codec, rate, speed, trimSec, silThresh, normalize, yieldN);
+      }
+
+      setProgress(10, `Resampling to ${rate} Hz (${mode.channels === 2 ? "Stereo" : "Mono"})...`);
+      await yieldFrame();
+      if (jobId !== state.jobSeq) return null;
+
+      const chFloat = await resampleAudio(state.sourceAudio, rate, mode.channels, speed, trimSec);
+      if (jobId !== state.jobSeq) return null;
+
+      const totalFrames = chFloat[0].length;
+      let gain = 1.0;
+      if (normalize) {
+        let peak = 0;
+        for (let c = 0; c < mode.channels; c++) {
+          const arr = chFloat[c];
+          for (let i = 0; i < arr.length; i++) {
+            const a = Math.abs(arr[i]);
+            if (a > peak) peak = a;
+          }
+        }
+        if (peak > 1e-4) gain = 0.944 / peak;
+      }
+
+      const blockFrames = mode.blockFrames;
+      const blockCount = Math.max(1, Math.ceil(totalFrames / blockFrames));
+      const paddedFrames = blockCount * blockFrames;
+      const pcm16Interleaved = new Int16Array(paddedFrames * mode.channels);
+
+      for (let i = 0; i < totalFrames; i++) {
+        for (let c = 0; c < mode.channels; c++) {
+          const v = Math.max(-1, Math.min(1, chFloat[c][i] * gain));
+          pcm16Interleaved[i * mode.channels + c] = Math.round(v * 32767);
+        }
+      }
+
+      const chunks = [];
+      const decodedPreview = new Int16Array(paddedFrames * mode.channels);
+      const errRef = [0, 0];
+      let silentBlocks = 0;
+      let totalBytes = 0;
+
+      for (let b = 0; b < blockCount; b++) {
+        if (jobId !== state.jobSeq) return null;
+        const baseSample = b * blockFrames * mode.channels;
+        const countSamples = blockFrames * mode.channels;
+
+        let blockPeak = 0;
+        for (let k = 0; k < countSamples; k++) {
+          const a = Math.abs(pcm16Interleaved[baseSample + k]);
+          if (a > blockPeak) blockPeak = a;
+        }
+
+        if (blockPeak <= silThresh) {
+          const silBlock = new Uint8Array([0x00]);
+          chunks.push(silBlock);
+          totalBytes += 1;
+          silentBlocks++;
+        } else {
+          let payload;
+          if (codec === "adpcm") {
+            const chBlocks = [];
+            let len = 1;
+            for (let c = 0; c < mode.channels; c++) {
+              const cb = encodeImaAdpcmChannel(pcm16Interleaved, baseSample + c, mode.channels, blockFrames);
+              chBlocks.push(cb);
+              len += cb.length;
+            }
+            payload = new Uint8Array(len);
+            payload[0] = 0x01;
+            let p = 1;
+            for (const cb of chBlocks) {
+              payload.set(cb, p);
+              p += cb.length;
+            }
+            let rOff = 1;
+            for (let c = 0; c < mode.channels; c++) {
+              rOff = decodeImaAdpcmChannel(payload, rOff, blockFrames, decodedPreview, baseSample + c, mode.channels);
+            }
+            for (let k = 0; k < countSamples; k++) {
+              const ch = k % mode.channels;
+              decodedPreview[baseSample + k] = hardwareQuantize16(decodedPreview[baseSample + k], mode, useDither, errRef, ch);
+            }
+          } else if (codec === "ulaw") {
+            payload = new Uint8Array(1 + countSamples);
+            payload[0] = 0x01;
+            for (let k = 0; k < countSamples; k++) {
+              const u = encodeUlawSample(pcm16Interleaved[baseSample + k]);
+              payload[1 + k] = u;
+              const ch = k % mode.channels;
+              decodedPreview[baseSample + k] = hardwareQuantize16(ULAW_DECODE_TABLE[u], mode, useDither, errRef, ch);
+            }
+          } else {
+            if (mode.is16) {
+              payload = new Uint8Array(1 + countSamples * 2);
+              payload[0] = 0x01;
+              const dv = new DataView(payload.buffer);
+              for (let k = 0; k < countSamples; k++) {
+                const s = pcm16Interleaved[baseSample + k];
+                dv.setInt16(1 + k * 2, s, true);
+                decodedPreview[baseSample + k] = s;
+              }
+            } else {
+              payload = new Uint8Array(1 + countSamples);
+              payload[0] = 0x01;
+              for (let k = 0; k < countSamples; k++) {
+                const ch = k % mode.channels;
+                const dVal = useDither ? (pcm16Interleaved[baseSample + k] + errRef[ch]) : pcm16Interleaved[baseSample + k];
+                const u8 = Math.max(0, Math.min(255, Math.round((dVal + 32768) / 257)));
+                const rec = (u8 - 128) * 256;
+                if (useDither) errRef[ch] = (dVal - rec) * 0.5;
+                payload[1 + k] = u8;
+                decodedPreview[baseSample + k] = hardwareQuantize16(rec, mode, false, errRef, ch);
+              }
+            }
+          }
+
+          chunks.push(payload);
+          totalBytes += payload.length;
+        }
+
+        if ((b + 1) % yieldN === 0 || b === blockCount - 1) {
+          setProgress(20 + ((b + 1) / blockCount) * 70, `Compressing blocks (${b + 1}/${blockCount})...`);
+          await yieldFrame();
+        }
+      }
+
+      if (jobId !== state.jobSeq) return null;
+
+      const audioBin = new Uint8Array(totalBytes);
+      let off = 0;
+      for (const c of chunks) {
+        audioBin.set(c, off);
+        off += c.length;
+      }
+
+      const durationSec = totalFrames / rate;
+      const rawBytes16 = totalFrames * mode.channels * 2;
+      const ratioPct = ((audioBin.length / Math.max(1, rawBytes16)) * 100).toFixed(1);
+      const kbps = ((audioBin.length * 8) / Math.max(0.01, durationSec) / 1000).toFixed(1);
+
+      const cleanName = state.sourceAudio.name.replace(/[^\x20-\x7E]/g, "_").slice(0, 28);
+      const codecLabel = codec === "adpcm" ? "IMA-ADPCM 4b" : codec === "ulaw" ? "u-Law 8b" : (mode.is16 ? "Raw PCM 16b" : "Raw PCM 8b");
+      const infoLine = `${cleanName} | ${codecLabel} | ${rate}Hz ${mode.channels === 2 ? "Stereo" : "Mono"} | ${ratioPct}%`;
+
+      const asmSource = generateAudioBootAsm(modeKey, codec, rate, blockCount, audioBin.length, 1, infoLine);
+
+      state.encoded = {
+        modeKey,
+        mode,
+        codec,
+        rate,
+        frameUs: 10000,
+        blockCount,
+        audioBin,
+        decodedPreview,
+        durationSec,
+        infoLine,
+        asmSource,
+      };
+
+      drawWaveform(0);
+      $("time-indicator").textContent = `0.00s / ${durationSec.toFixed(2)}s`;
+      $("codec-info").textContent = `${codecLabel} • ${kbps} kbps`;
+      $("stat-raw").textContent = fmtBytes(rawBytes16);
+      $("stat-comp").textContent = `${fmtBytes(audioBin.length)} (${ratioPct}%)`;
+      $("stat-blocks").textContent = silentBlocks > 0
+        ? `${blockCount}b (${silentBlocks} sil) • ${kbps}k`
+        : `${blockCount}b • ${kbps} kbps`;
+
+      $("asm-preview").textContent = asmSource;
+      $("btn-dl-asm").disabled = false;
+      $("btn-dl-bin").disabled = false;
+      $("btn-compile-boot").disabled = false;
+      $("btn-compile-only").disabled = false;
+      $("btn-prev-toggle").disabled = false;
+      $("btn-prev-stop").disabled = false;
+
+      return state.encoded;
+    }
+
+    function drawWaveform(progressFrac = 0) {
+      const canvas = $("wave-canvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width, h = canvas.height;
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "#1e293b";
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      const enc = state.encoded;
+      if (!enc) return;
+
+      const pcm = enc.decodedPreview;
+      const ch = enc.mode.channels;
+      const totalFrames = pcm.length / ch;
+      const step = Math.max(1, Math.floor(totalFrames / w));
+
+      for (let x = 0; x < w; x++) {
+        const f0 = Math.floor((x / w) * totalFrames);
+        const f1 = Math.min(totalFrames, f0 + step);
+        let mn = 0, mx = 0;
+        for (let f = f0; f < f1; f++) {
+          let v = pcm[f * ch];
+          if (ch === 2) v = (v + pcm[f * ch + 1]) >> 1;
+          if (v < mn) mn = v;
+          if (v > mx) mx = v;
+        }
+        const yTop = h / 2 - (mx / 32768) * (h * 0.44);
+        const yBot = h / 2 - (mn / 32768) * (h * 0.44);
+        const isPlayed = x / w <= progressFrac;
+        ctx.fillStyle = isPlayed ? "#34d399" : "#3b82f6";
+        ctx.fillRect(x, yTop, 1, Math.max(1, yBot - yTop));
+      }
+
+      if (progressFrac > 0 && progressFrac < 1) {
+        const px = Math.floor(progressFrac * w);
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(px, 0, 2, h);
+      }
+    }
+
+    function stopPreviewAudio() {
+      if (state.previewRaf) {
+        cancelAnimationFrame(state.previewRaf);
+        state.previewRaf = null;
+      }
+      if (state.previewSource) {
+        try { state.previewSource.stop(); state.previewSource.disconnect(); } catch (_) {}
+        state.previewSource = null;
+      }
+      state.previewPlaying = false;
+      $("btn-prev-toggle").textContent = "▶ Play Preview";
+      if (state.encoded) {
+        $("time-indicator").textContent = `0.00s / ${state.encoded.durationSec.toFixed(2)}s`;
+        drawWaveform(0);
+      }
+    }
+
+    function togglePreviewAudio() {
+      if (!state.encoded) return;
+      if (state.previewPlaying) {
+        stopPreviewAudio();
+        return;
+      }
+      const ctx = ensureAudioCtx();
+      const { decodedPreview, mode, rate, durationSec } = state.encoded;
+      const frames = decodedPreview.length / mode.channels;
+      const abuf = ctx.createBuffer(mode.channels, frames, rate);
+      for (let c = 0; c < mode.channels; c++) {
+        const chData = abuf.getChannelData(c);
+        for (let i = 0; i < frames; i++) {
+          chData[i] = decodedPreview[i * mode.channels + c] / 32768;
+        }
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = abuf;
+      src.loop = true;
+      src.connect(ctx.destination);
+      src.start(0);
+      state.previewSource = src;
+      state.previewPlaying = true;
+      state.previewStartCtxTime = ctx.currentTime;
+      $("btn-prev-toggle").textContent = "⏹ Stop Preview";
+
+      const tick = () => {
+        if (!state.previewPlaying) return;
+        const elapsed = (ctx.currentTime - state.previewStartCtxTime) % durationSec;
+        $("time-indicator").textContent = `${elapsed.toFixed(2)}s / ${durationSec.toFixed(2)}s`;
+        drawWaveform(elapsed / durationSec);
+        state.previewRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    }
+
+    function generateAudioBootAsm(modeKey, codec, sampleRate, blockCount, totalDataBytes, stage2Sectors, infoLine, customTotalSectors = null, pitFrameUs = 10000) {
+      const mode = AUDIO_MODES[modeKey];
+      const DATA_START_LBA = 1 + stage2Sectors;
+      const CACHE_SECTORS = 32;
+      const dataSectorsAligned = Math.ceil(Math.max(1, totalDataBytes) / (CACHE_SECTORS * 512)) * CACHE_SECTORS;
+      const TOTAL_SECTORS = customTotalSectors || Math.max(2048, DATA_START_LBA + dataSectorsAligned);
+
+      const HALF_BYTES = mode.halfBytes;
+      const RING_BYTES = HALF_BYTES * 2;
+      const HALF_WORDS = HALF_BYTES >> 1;
+      const RING_WORDS = RING_BYTES >> 1;
+      const BLOCK_FRAMES = mode.blockFrames;
+      const CHANNELS = mode.channels;
+      const BLOCK_SAMPLES = BLOCK_FRAMES * CHANNELS;
+
+      const pitDiv = Math.max(66, Math.min(250, Math.round(1193182 / sampleRate)));
+      const pwmMax = Math.max(16, pitDiv - 4);
+      const pwmMid = pwmMax >> 1;
+      const silenceWord = mode.is16 ? 0x0000 : mode.hwType === "pcspk" ? ((pwmMid << 8) | pwmMid) : 0x8080;
+
+      const sbModeByte = mode.is16
+        ? (CHANNELS === 2 ? 0x30 : 0x10)
+        : (CHANNELS === 2 ? 0x20 : 0x00);
+
+      const hdaFmt = HDA_FMT_MAP[sampleRate] || 0x4011;
+      const codecId = mode.hwType === "pit3" ? 0 : (codec === "adpcm" ? 1 : codec === "ulaw" ? 2 : 0);
+      const hwId = mode.hwType === "sb16" ? 0 : mode.hwType === "pcspk" ? 1 : mode.hwType === "ac97" ? 2 : mode.hwType === "hda" ? 3 : 4;
+      const safeInfo = infoLine.replace(/['"\r\n]/g, " ").slice(0, 72);
+
+      const rawHwStr = hwId === 0
+        ? `Output: ${mode.label} @ 0x220 (IRQ 5, DMA ${mode.is16 ? 5 : 1})`
+        : hwId === 1
+          ? "Output: PC Speaker 1-bit PWM (PIT Ch0 IRQ0 + Ch2 Mode 0)"
+          : hwId === 2
+            ? `Output: Intel AC97 16-bit Stereo @ ${sampleRate} Hz (PCI BusMaster)`
+            : hwId === 3
+              ? `Output: Intel HD Audio 16-bit Stereo @ ${sampleRate} Hz (Unreal MMIO)`
+              : `Output: PC Speaker PIT Mode 3 Synth @ ${sampleRate} Hz (0x42/0x61 RLE)`;
+      const hwStr = rawHwStr.replace(/['"\r\n]/g, "");
+
+      const errHintStr = hwId === 2
+        ? "ERROR: No PCI AC97 (04:01)! Add QEMU -device AC97,audiodev=snd0    "
+        : "ERROR: No PCI HDA (04:03)! Add -device intel-hda -device hda-output ";
+
+      const stage1Block = stage2Sectors === 0
+        ? `; Single-sector 512B MBR
+start:
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov sp, 0x7C00
+    mov [boot_drive], dl`
+        : `; Stage 1 (512B MBR with valid active partition entry at 0x1BE) loads Stage 2 (${stage2Sectors} sector(s)) to 0x7E00
+start:
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov sp, 0x7C00
+    mov [0x0500], dl
+    sti
+    mov si, s1_dap
+    mov ah, 0x42
+    int 0x13
+    jc disk_error_s1
+    jmp 0x0000:0x7E00
+disk_error_s1:
+    cli
+    hlt
+    jmp disk_error_s1
+s1_dap:
+    db 16, 0
+    dw ${stage2Sectors}
+    dw 0x7E00
+    dw 0x0000
+    dq 1
+times 446 - ($ - $$) db 0
+    db 0x80, 0x00, 0x02, 0x00, 0x0C, 0xFE, 0xFF, 0xFF
+    dd 1
+    dd TOTAL_SECTORS - 1
+times 510 - ($ - $$) db 0
+dw 0xAA55
+
+stage2_start:
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov al, [0x0500]
+    mov [boot_drive], al`;
+
+      const bootSigBlock = stage2Sectors === 0
+        ? `times 510 - ($ - $$) db 0
+dw 0xAA55`
+        : `times (${DATA_START_LBA} * 512) - ($ - $$) db 0`;
+
+      let ulawDataBlock = "";
+      if (codecId === 2) {
+        const rows = [];
+        for (let i = 0; i < 256; i += 8) {
+          const vals = [];
+          for (let j = 0; j < 8; j++) vals.push(ULAW_DECODE_TABLE[i + j]);
+          rows.push("    dw " + vals.join(", "));
+        }
+        ulawDataBlock = "ulaw_table:\n" + rows.join("\n");
+      }
+
+      let adpcmDataBlock = "";
+      if (codecId === 1) {
+        const rows = [];
+        for (let i = 0; i < IMA_STEP_TABLE.length; i += 16) {
+          rows.push("    dw " + Array.from(IMA_STEP_TABLE.slice(i, i + 16)).join(", "));
+        }
+        adpcmDataBlock = `ima_index_table:
+    db -1, -1, -1, -1, 2, 4, 6, 8
+ima_step_table:
+${rows.join("\n")}`;
+      }
+
+      return `[BITS 16]
+[ORG 0x7C00]
+
+%define HW_TYPE          ${hwId}         ; 0=SB16, 1=PCSPK_PWM, 2=AC97, 3=HDA, 4=PCSPK_PIT3
+%define IS_16BIT         ${mode.is16}
+%define CHANNELS         ${CHANNELS}
+%define CODEC_ID         ${codecId}      ; 0=PCM, 1=IMA-ADPCM, 2=u-Law
+%define SAMPLE_RATE      ${sampleRate}
+%define PIT_FRAME_US     ${pitFrameUs}
+%define HDA_FMT          0x${hdaFmt.toString(16).toUpperCase().padStart(4, "0")}
+%define BLOCK_FRAMES     ${BLOCK_FRAMES}
+%define BLOCK_SAMPLES    ${BLOCK_SAMPLES}
+%define HALF_BYTES       ${HALF_BYTES}
+%define RING_BYTES       ${RING_BYTES}
+%define HALF_WORDS       ${HALF_WORDS}
+%define RING_WORDS       ${RING_WORDS}
+%define BLOCK_COUNT      ${blockCount}
+%define SILENCE_WORD     0x${silenceWord.toString(16).toUpperCase().padStart(4, "0")}
+%define SB_MODE_BYTE     0x${sbModeByte.toString(16).toUpperCase().padStart(2, "0")}
+%define PIT_DIV          ${pitDiv}
+%define PWM_RANGE        ${pwmMax - 1}
+%define PWM_MID          ${pwmMid}
+%define DMA_SEG          0x2000        ; Physical 0x20000
+%define DMA_PHYS         0x00020000
+%define BDL_ADDR         0x8800        ; Physical 0x08800 (16-byte aligned)
+%define DATA_START_LBA   ${DATA_START_LBA}
+%define CACHE_SECTORS    ${CACHE_SECTORS}
+%define CACHE_SIZE       (CACHE_SECTORS * 512)
+%define READ_BUF         0x9000
+%define TOTAL_SECTORS    ${TOTAL_SECTORS}
+
+${stage1Block}
+
+    cld
+    sti
+    mov ax, 0x0003
+    int 0x10
+    mov ah, 0x01
+    mov cx, 0x2607
+    int 0x10
+    mov ax, 0x1003
+    xor bx, bx
+    int 0x10
+    call init_ui
+
+    mov dword [sector_idx], DATA_START_LBA
+    mov dword [sector_idx + 4], 0
+    mov word [cache_pos], CACHE_SIZE
+    mov word [blocks_left], BLOCK_COUNT
+    mov word [block_idx], 0
+    mov word [loop_count], 1
+    mov word [last_pit], 0
+
+%if HW_TYPE == 4
+    ; ---------------- PC Speaker Square-Wave Synth (PIT Mode 3 + INT 15h + RLE) ----------------
+    in al, 0x61
+    and al, 0xFC
+    out 0x61, al
+
+main_loop:
+    cmp word [blocks_left], 0
+    jne .have_pkt
+    mov dword [sector_idx], DATA_START_LBA
+    mov dword [sector_idx + 4], 0
+    mov word [cache_pos], CACHE_SIZE
+    mov word [blocks_left], BLOCK_COUNT
+    mov word [block_idx], 0
+    inc word [loop_count]
+.have_pkt:
+    dec word [blocks_left]
+    inc word [block_idx]
+
+    call read_next_byte
+    xor ah, ah
+    mov [pit_run], ax
+    call read_u16
+    mov [pit_div], ax
+
+    cmp ax, [last_pit]
+    je .pit_ui
+    mov [last_pit], ax
+    test ax, ax
+    jz .pit_mute
+
+    mov cx, ax
+    mov al, 0xB6
+    out 0x43, al
+    mov al, cl
+    out 0x42, al
+    mov al, ch
+    out 0x42, al
+    in al, 0x61
+    or al, 0x03
+    out 0x61, al
+    jmp .pit_ui
+.pit_mute:
+    in al, 0x61
+    and al, 0xFC
+    out 0x61, al
+
+.pit_ui:
+    call update_ui_pit
+
+    mov cx, [pit_run]
+.pit_wait:
+    push cx
+    mov ah, 0x86
+    xor cx, cx
+    mov dx, PIT_FRAME_US
+    int 0x15
+    pop cx
+    loop .pit_wait
+    jmp main_loop
+
+%else
+    ; Pre-fill both DMA halves for PCM/ADPCM/u-Law streaming targets
+    mov word [write_off], 0
+    call decode_next_block
+    mov word [write_off], HALF_BYTES
+    call decode_next_block
+    mov word [write_off], 0
+    mov word [play_pos], 0
+    mov byte [irq_pending], 0
+    mov byte [active_half], 0
+
+%if HW_TYPE == 1
+    ; ---------------- PC Speaker 1-bit PWM (PIT Ch0 + Ch2 Mode 0) ----------------
+    cli
+    mov word [0x0020], pcspk_irq
+    mov word [0x0022], 0x0000
+    in al, 0x21
+    and al, 0xFE
+    out 0x21, al
+
+    mov al, 0x34
+    out 0x43, al
+    mov ax, PIT_DIV
+    out 0x40, al
+    mov al, ah
+    out 0x40, al
+
+    mov al, 0x90
+    out 0x43, al
+    mov al, PWM_MID
+    out 0x42, al
+    in al, 0x61
+    or al, 0x03
+    out 0x61, al
+    sti
+
+main_loop:
+    hlt
+    cmp byte [irq_pending], 0
+    je main_loop
+    dec byte [irq_pending]
+    call decode_next_block
+    call update_ui
+    xor word [write_off], HALF_BYTES
+    jmp main_loop
+
+%elif HW_TYPE == 2
+    ; ---------------- Intel AC97 (Direct PCI Scan for Class 0x0401) ----------------
+    cli
+    mov dx, 0x0401
+    call pci_find_class
+    sti
+    jc hw_error
+
+    cli
+    mov eax, [pci_addr]
+    or eax, 0x04
+    call pci_read32_raw
+    or eax, 0x00000005
+    mov bl, 0x04
+    call pci_write32_reg
+
+    mov eax, [pci_addr]
+    or eax, 0x10
+    call pci_read32_raw
+    and ax, 0xFFFC
+    mov [ac97_nam], ax
+
+    mov eax, [pci_addr]
+    or eax, 0x14
+    call pci_read32_raw
+    and ax, 0xFFFC
+    mov [ac97_nabm], ax
+    sti
+
+    mov dx, [ac97_nabm]
+    add dx, 0x2C
+    mov eax, 0x00000002
+    out dx, eax
+    mov dx, [ac97_nabm]
+    add dx, 0x30
+    mov cx, 0xFFFF
+.ac_wait_rdy:
+    in eax, dx
+    test ax, 0x0100
+    jnz .ac_rdy
+    loop .ac_wait_rdy
+.ac_rdy:
+    mov dx, [ac97_nam]
+    xor ax, ax
+    out dx, ax
+    mov cx, 0x4000
+.ac_rst_dly:
+    out 0x80, al
+    loop .ac_rst_dly
+
+    mov dx, [ac97_nam]
+    add dx, 0x02
+    xor ax, ax
+    out dx, ax
+    add dx, 0x02
+    out dx, ax
+    add dx, 0x02
+    out dx, ax
+    mov dx, [ac97_nam]
+    add dx, 0x18
+    mov ax, 0x0808
+    out dx, ax
+
+    mov dx, [ac97_nam]
+    add dx, 0x28
+    in ax, dx
+    test al, 1
+    jz .ac_no_vra
+    add dx, 2
+    in ax, dx
+    or ax, 1
+    out dx, ax
+    add dx, 2
+    mov ax, SAMPLE_RATE
+    out dx, ax
+.ac_no_vra:
+    mov dx, [ac97_nabm]
+    add dx, 0x1B
+    mov al, 0x02
+    out dx, al
+    mov cx, 0xFFFF
+.ac_po_rst:
+    in al, dx
+    test al, 0x02
+    jz .ac_po_ok
+    loop .ac_po_rst
+.ac_po_ok:
+    mov di, BDL_ADDR
+    xor cx, cx
+.ac_bdl:
+    mov eax, DMA_PHYS
+    test cl, 1
+    jz .ac_even
+    add eax, HALF_BYTES
+.ac_even:
+    mov [di], eax
+    mov word [di + 4], HALF_WORDS
+    mov word [di + 6], 0x0000
+    add di, 8
+    inc cx
+    cmp cx, 32
+    jb .ac_bdl
+
+    mov dx, [ac97_nabm]
+    add dx, 0x10
+    mov eax, BDL_ADDR
+    out dx, eax
+    mov dx, [ac97_nabm]
+    add dx, 0x15
+    mov al, 31
+    out dx, al
+    mov dx, [ac97_nabm]
+    add dx, 0x1B
+    mov al, 0x01
+    out dx, al
+
+main_loop:
+    mov dx, [ac97_nabm]
+    add dx, 0x14
+    in al, dx
+    mov bl, al
+    and al, 1
+    cmp al, [active_half]
+    je main_loop
+
+    dec bl
+    and bl, 31
+    mov dx, [ac97_nabm]
+    add dx, 0x15
+    mov al, bl
+    out dx, al
+
+    call decode_next_block
+    call update_ui
+    xor word [write_off], HALF_BYTES
+    xor byte [active_half], 1
+    jmp main_loop
+
+%elif HW_TYPE == 3
+    ; ---------------- Intel HD Audio (Direct PCI Scan for Class 0x0403 + Unreal MMIO) ----------------
+    cli
+    mov dx, 0x0403
+    call pci_find_class
+    jc hw_error_cli
+
+    mov eax, [pci_addr]
+    or eax, 0x04
+    call pci_read32_raw
+    or eax, 0x00000006
+    mov bl, 0x04
+    call pci_write32_reg
+
+    mov eax, [pci_addr]
+    or eax, 0x10
+    call pci_read32_raw
+    and eax, 0xFFFFFFF0
+    test eax, eax
+    jz hw_error_cli
+    mov [hda_bar], eax
+
+    lgdt [gdt_desc]
+    mov eax, cr0
+    or al, 1
+    mov cr0, eax
+    mov ax, 0x0008
+    mov fs, ax
+    mov eax, cr0
+    and al, 0xFE
+    mov cr0, eax
+    xor ax, ax
+    mov fs, ax
+
+    mov edi, [hda_bar]
+    mov dword [fs:edi + 0x08], 0
+    mov cx, 0xFFFF
+.hda_rst0:
+    test dword [fs:edi + 0x08], 1
+    jz .hda_rst1
+    loop .hda_rst0
+.hda_rst1:
+    mov dword [fs:edi + 0x08], 1
+    mov cx, 0xFFFF
+.hda_rst2:
+    test dword [fs:edi + 0x08], 1
+    jnz .hda_up
+    loop .hda_rst2
+.hda_up:
+    mov cx, 0xFFFF
+.hda_wait_codec:
+    out 0x80, al
+    loop .hda_wait_codec
+
+    mov ax, [fs:edi + 0x00]
+    shr ax, 8
+    and eax, 0x0F
+    shl eax, 5
+    add eax, 0x80
+    add eax, edi
+    mov [hda_sdo], eax
+
+    mov ax, [fs:edi + 0x0E]
+    xor ecx, ecx
+.hda_find_cad:
+    bt ax, cx
+    jc .hda_got_cad
+    inc cx
+    cmp cx, 15
+    jb .hda_find_cad
+    xor ecx, ecx
+.hda_got_cad:
+    shl ecx, 28
+    mov [hda_cad_hi], ecx
+
+    xor bl, bl
+    mov ecx, 0x000F0004
+    call hda_verb
+    mov cl, al
+    shr eax, 16
+    mov ch, al
+    mov byte [hda_afg], 1
+.hda_fg_loop:
+    test cl, cl
+    jz .hda_fg_done
+    mov bl, ch
+    push cx
+    mov ecx, 0x000F0005
+    call hda_verb
+    pop cx
+    cmp al, 0x01
+    jne .hda_fg_next
+    mov [hda_afg], ch
+    jmp .hda_fg_done
+.hda_fg_next:
+    inc ch
+    dec cl
+    jmp .hda_fg_loop
+.hda_fg_done:
+    mov bl, [hda_afg]
+    mov ecx, 0x00070500
+    call hda_verb
+    mov bl, [hda_afg]
+    mov ecx, 0x000F0004
+    call hda_verb
+    mov [hda_w_left], al
+    shr eax, 16
+    mov [hda_w_cur], al
+
+.hda_w_loop:
+    cmp byte [hda_w_left], 0
+    je .hda_w_done
+    mov bl, [hda_w_cur]
+    mov ecx, 0x00070500
+    call hda_verb
+    mov ecx, 0x000F0012
+    call hda_verb
+    and al, 0x7F
+    mov [hda_zdb], al
+    mov ecx, 0x000F0009
+    call hda_verb
+    shr eax, 20
+    and al, 0x0F
+    cmp al, 0
+    je .w_dac
+    cmp al, 2
+    je .w_mix
+    cmp al, 3
+    je .w_sel
+    cmp al, 4
+    je .w_pin
+    jmp .w_next
+
+.w_dac:
+    mov ecx, 0x00070610
+    call hda_verb
+    mov ecx, 0x00020000 | HDA_FMT
+    call hda_verb
+    movzx ecx, byte [hda_zdb]
+    or ecx, 0x0003B000
+    call hda_verb
+    jmp .w_next
+
+.w_mix:
+    movzx ecx, byte [hda_zdb]
+    or ecx, 0x0003B000
+    call hda_verb
+    mov ecx, 0x000F000E
+    call hda_verb
+    and ax, 0x007F
+    mov dx, ax
+    xor si, si
+.mix_in:
+    cmp si, dx
+    jae .w_next
+    movzx ecx, si
+    shl ecx, 8
+    movzx eax, byte [hda_zdb]
+    or ecx, eax
+    or ecx, 0x00037000
+    call hda_verb
+    inc si
+    jmp .mix_in
+
+.w_sel:
+    movzx ecx, byte [hda_zdb]
+    or ecx, 0x0003B000
+    call hda_verb
+    mov ecx, 0x00070100
+    call hda_verb
+    jmp .w_next
+
+.w_pin:
+    mov ecx, 0x000F000C
+    call hda_verb
+    test al, 0x10
+    jz .w_next
+    mov dl, al
+    mov ecx, 0x000F1C00
+    call hda_verb
+    shr eax, 30
+    cmp al, 1
+    je .w_next
+    mov ecx, 0x00070740
+    test dl, 0x08
+    jz .pin_no_hp
+    or cl, 0x80
+.pin_no_hp:
+    call hda_verb
+    mov ecx, 0x00070C02
+    call hda_verb
+    movzx ecx, byte [hda_zdb]
+    or ecx, 0x0003B000
+    call hda_verb
+
+.w_next:
+    inc byte [hda_w_cur]
+    dec byte [hda_w_left]
+    jmp .hda_w_loop
+.hda_w_done:
+
+    mov di, BDL_ADDR
+    mov dword [di + 0],  DMA_PHYS
+    mov dword [di + 4],  0
+    mov dword [di + 8],  HALF_BYTES
+    mov dword [di + 12], 1
+    mov dword [di + 16], DMA_PHYS + HALF_BYTES
+    mov dword [di + 20], 0
+    mov dword [di + 24], HALF_BYTES
+    mov dword [di + 28], 1
+
+    mov edi, [hda_sdo]
+    mov dword [fs:edi + 0x00], 1
+    mov cx, 0xFFFF
+.sdo_r1:
+    test dword [fs:edi + 0x00], 1
+    jnz .sdo_r2
+    loop .sdo_r1
+.sdo_r2:
+    mov dword [fs:edi + 0x00], 0
+    mov cx, 0xFFFF
+.sdo_r3:
+    test dword [fs:edi + 0x00], 1
+    jz .sdo_go
+    loop .sdo_r3
+.sdo_go:
+    mov byte [fs:edi + 0x03], 0x1C
+    mov dword [fs:edi + 0x08], RING_BYTES
+    mov word  [fs:edi + 0x0C], 1
+    mov word  [fs:edi + 0x12], HDA_FMT
+    mov dword [fs:edi + 0x18], BDL_ADDR
+    mov dword [fs:edi + 0x1C], 0
+    mov dword [fs:edi + 0x00], 0x00100002
+    sti
+
+main_loop:
+    mov edi, [hda_sdo]
+    cli
+    mov eax, [fs:edi + 0x04]
+    sti
+    xor bl, bl
+    cmp eax, HALF_BYTES
+    jb .lpib_h0
+    mov bl, 1
+.lpib_h0:
+    cmp bl, [active_half]
+    je main_loop
+
+    call decode_next_block
+    call update_ui
+    xor word [write_off], HALF_BYTES
+    xor byte [active_half], 1
+    jmp main_loop
+
+hda_verb:
+    push ebx
+    push edx
+    push edi
+    movzx eax, bl
+    shl eax, 20
+    or eax, ecx
+    or eax, [hda_cad_hi]
+    mov edx, eax
+    mov edi, [hda_bar]
+    push cx
+    mov cx, 0x8000
+.ic_w1:
+    test word [fs:edi + 0x68], 1
+    jz .ic_send
+    loop .ic_w1
+.ic_send:
+    mov word [fs:edi + 0x68], 0x0002
+    mov [fs:edi + 0x60], edx
+    mov word [fs:edi + 0x68], 0x0001
+    mov cx, 0x8000
+.ic_w2:
+    mov ax, [fs:edi + 0x68]
+    test al, 1
+    jnz .ic_n
+    test al, 2
+    jnz .ic_ok
+.ic_n:
+    loop .ic_w2
+.ic_ok:
+    mov eax, [fs:edi + 0x64]
+    pop cx
+    pop edi
+    pop edx
+    pop ebx
+    ret
+
+gdt_start:
+    dq 0x0000000000000000
+    dq 0x00CF92000000FFFF
+gdt_desc:
+    dw $ - gdt_start - 1
+    dd gdt_start
+
+%else
+    ; ---------------- Sound Blaster 16 (0x220, IRQ 5, Auto-Init DMA) ----------------
+    mov dx, 0x226
+    mov al, 1
+    out dx, al
+    mov cx, 200
+.rst_wait:
+    in al, dx
+    loop .rst_wait
+    xor al, al
+    out dx, al
+
+    mov cx, 0xFFFF
+.ack_wait:
+    mov dx, 0x22E
+    in al, dx
+    test al, 0x80
+    jnz .ack_read
+    loop .ack_wait
+    jmp .dsp_ready
+.ack_read:
+    mov dx, 0x22A
+    in al, dx
+.dsp_ready:
+    mov dx, 0x224
+    mov al, 0x80
+    out dx, al
+    inc dx
+    mov al, 0x02
+    out dx, al
+    dec dx
+    mov al, 0x81
+    out dx, al
+    inc dx
+    mov al, 0x22
+    out dx, al
+
+    cli
+    mov word [0x0034], sb16_irq
+    mov word [0x0036], 0x0000
+    in al, 0x21
+    and al, 0xDF
+    out 0x21, al
+    sti
+
+%if IS_16BIT
+    mov al, 0x05
+    out 0xD4, al
+    xor al, al
+    out 0xD8, al
+    mov al, 0x59
+    out 0xD6, al
+    xor al, al
+    out 0xC4, al
+    out 0xC4, al
+    mov al, 0x02
+    out 0x8B, al
+    mov ax, RING_WORDS - 1
+    out 0xC6, al
+    mov al, ah
+    out 0xC6, al
+    mov al, 0x01
+    out 0xD4, al
+%else
+    mov al, 0x05
+    out 0x0A, al
+    xor al, al
+    out 0x0C, al
+    mov al, 0x59
+    out 0x0B, al
+    xor al, al
+    out 0x02, al
+    out 0x02, al
+    mov al, 0x02
+    out 0x83, al
+    mov ax, RING_BYTES - 1
+    out 0x03, al
+    mov al, ah
+    out 0x03, al
+    mov al, 0x01
+    out 0x0A, al
+%endif
+
+    mov al, 0xD1
+    call dsp_write
+    mov al, 0x41
+    call dsp_write
+    mov ax, SAMPLE_RATE
+    xchg al, ah
+    call dsp_write
+    mov al, ah
+    call dsp_write
+
+%if IS_16BIT
+    mov al, 0xB6
+    call dsp_write
+    mov al, SB_MODE_BYTE
+    call dsp_write
+    mov ax, HALF_WORDS - 1
+%else
+    mov al, 0xC6
+    call dsp_write
+    mov al, SB_MODE_BYTE
+    call dsp_write
+    mov ax, HALF_BYTES - 1
+%endif
+    call dsp_write
+    mov al, ah
+    call dsp_write
+
+main_loop:
+    hlt
+    cmp byte [irq_pending], 0
+    je main_loop
+    dec byte [irq_pending]
+    call decode_next_block
+    call update_ui
+    xor word [write_off], HALF_BYTES
+    jmp main_loop
+%endif
+%endif
+
+%if HW_TYPE == 2 || HW_TYPE == 3
+pci_find_class:
+    xor ebx, ebx
+.bus_loop:
+    xor ecx, ecx
+.dev_loop:
+    xor esi, esi
+.func_loop:
+    mov eax, ebx
+    shl eax, 16
+    mov edi, ecx
+    shl edi, 11
+    or eax, edi
+    mov edi, esi
+    shl edi, 8
+    or eax, edi
+    or eax, 0x80000000
+    mov [pci_addr], eax
+
+    call pci_read32
+    cmp ax, 0xFFFF
+    je .next_func
+
+    mov eax, [pci_addr]
+    or eax, 0x08
+    call pci_read32_raw
+    shr eax, 16
+    cmp ax, dx
+    je .found
+
+    test esi, esi
+    jnz .next_func
+    mov eax, [pci_addr]
+    or eax, 0x0C
+    call pci_read32_raw
+    shr eax, 16
+    test al, 0x80
+    jz .next_dev
+.next_func:
+    inc si
+    cmp si, 8
+    jb .func_loop
+.next_dev:
+    inc cx
+    cmp cx, 32
+    jb .dev_loop
+    inc bx
+    cmp bx, 8
+    jb .bus_loop
+    stc
+    ret
+.found:
+    clc
+    ret
+
+pci_read32:
+    mov eax, [pci_addr]
+pci_read32_raw:
+    push dx
+    mov dx, 0x0CF8
+    out dx, eax
+    mov dx, 0x0CFC
+    in eax, dx
+    pop dx
+    ret
+
+pci_write32_reg:
+    push dx
+    push eax
+    mov eax, [pci_addr]
+    movzx edx, bl
+    or eax, edx
+    mov dx, 0x0CF8
+    out dx, eax
+    pop eax
+    mov dx, 0x0CFC
+    out dx, eax
+    pop dx
+    ret
+%endif
+
+%if HW_TYPE == 1
+pcspk_irq:
+    push ax
+    push bx
+    push ds
+    push es
+    xor ax, ax
+    mov ds, ax
+    mov ax, DMA_SEG
+    mov es, ax
+    mov bx, [play_pos]
+    mov al, 0x90
+    out 0x43, al
+    mov al, [es:bx]
+    out 0x42, al
+    inc bx
+    cmp bx, HALF_BYTES
+    je .half_hit
+    cmp bx, RING_BYTES
+    jb .pos_ok
+    xor bx, bx
+.half_hit:
+    inc byte [irq_pending]
+.pos_ok:
+    mov [play_pos], bx
+    mov al, 0x20
+    out 0x20, al
+    pop es
+    pop ds
+    pop bx
+    pop ax
+    iret
+%elif HW_TYPE == 0
+sb16_irq:
+    push ax
+    push dx
+    push ds
+    xor ax, ax
+    mov ds, ax
+%if IS_16BIT
+    mov dx, 0x22F
+%else
+    mov dx, 0x22E
+%endif
+    in al, dx
+    mov al, 0x20
+    out 0x20, al
+    inc byte [irq_pending]
+    pop ds
+    pop dx
+    pop ax
+    iret
+
+dsp_write:
+    push ax
+    push dx
+    mov ah, al
+    mov dx, 0x22C
+.busy:
+    in al, dx
+    test al, 0x80
+    jnz .busy
+    mov al, ah
+    out dx, al
+    pop dx
+    pop ax
+    ret
+%endif
+
+hw_error_cli:
+    sti
+hw_error:
+    mov ax, 0xB800
+    mov es, ax
+    mov si, str_hw_err
+    mov di, 21 * 160 + 4
+    mov ah, 0x4F
+    call print_str
+.halt:
+    cli
+    hlt
+    jmp .halt
+
+%if HW_TYPE != 4
+; ---------------- Decode One Half-Buffer Block ----------------
+decode_next_block:
+    cmp word [blocks_left], 0
+    jne .have_blk
+    mov dword [sector_idx], DATA_START_LBA
+    mov dword [sector_idx + 4], 0
+    mov word [cache_pos], CACHE_SIZE
+    mov word [blocks_left], BLOCK_COUNT
+    mov word [block_idx], 0
+    inc word [loop_count]
+.have_blk:
+    dec word [blocks_left]
+    inc word [block_idx]
+
+    mov ax, DMA_SEG
+    mov es, ax
+    mov di, [write_off]
+
+    call read_next_byte
+    test al, al
+    jnz .decode_audio
+
+    mov cx, HALF_WORDS
+    mov ax, SILENCE_WORD
+    rep stosw
+    ret
+
+.decode_audio:
+%if CODEC_ID == 1
+    mov di, [write_off]
+    call decode_adpcm_channel
+%if CHANNELS == 2
+    mov di, [write_off]
+%if IS_16BIT
+    add di, 2
+%else
+    inc di
+%endif
+    call decode_adpcm_channel
+%endif
+    ret
+
+decode_adpcm_channel:
+    call read_u16
+    mov bp, ax
+    call read_next_byte
+    xor bh, bh
+    mov bl, al
+    call read_next_byte
+
+    mov cx, BLOCK_FRAMES / 2
+.ch_loop:
+    push cx
+    call read_next_byte
+    mov dl, al
+    call adpcm_nibble
+    call emit_sample_ax
+    shr dl, 4
+    call adpcm_nibble
+    call emit_sample_ax
+    pop cx
+    loop .ch_loop
+    ret
+
+adpcm_nibble:
+    push dx
+    xor bh, bh
+    mov si, bx
+    shl si, 1
+    mov si, [ima_step_table + si]
+    mov cx, si
+    shr cx, 3
+    test dl, 1
+    jz .nb1
+    mov ax, si
+    shr ax, 2
+    add cx, ax
+.nb1:
+    test dl, 2
+    jz .nb2
+    mov ax, si
+    shr ax, 1
+    add cx, ax
+.nb2:
+    test dl, 4
+    jz .nb4
+    add cx, si
+.nb4:
+    mov ax, cx
+    shr ax, 1
+    sub cx, ax
+    test dl, 8
+    jz .add_pos
+    neg ax
+    neg cx
+.add_pos:
+    add bp, ax
+    jno .h1_ok
+    mov bp, 32767
+    test ax, ax
+    jns .h1_ok
+    mov bp, -32768
+.h1_ok:
+    add bp, cx
+    jno .h2_ok
+    mov bp, 32767
+    test cx, cx
+    jns .h2_ok
+    mov bp, -32768
+.h2_ok:
+    and dx, 0x0007
+    mov si, dx
+    mov al, [ima_index_table + si]
+    cbw
+    add bx, ax
+    test bx, bx
+    jns .idx_hi
+    xor bx, bx
+.idx_hi:
+    cmp bx, 88
+    jle .idx_ok
+    mov bx, 88
+.idx_ok:
+    mov ax, bp
+    pop dx
+    ret
+
+%elif CODEC_ID == 2
+    mov cx, BLOCK_SAMPLES
+.ulaw_loop:
+    call read_next_byte
+    xor bh, bh
+    mov bl, al
+    shl bx, 1
+    mov ax, [ulaw_table + bx]
+    call emit_sample_ax
+    loop .ulaw_loop
+    ret
+
+%else
+%if HW_TYPE == 1
+    mov cx, BLOCK_SAMPLES
+.pcm_pwm:
+    call read_next_byte
+    xor ah, ah
+    imul ax, PWM_RANGE
+    shr ax, 8
+    inc al
+    stosb
+    loop .pcm_pwm
+    ret
+%else
+    mov cx, HALF_BYTES
+.pcm_chunk:
+    mov si, [cache_pos]
+    cmp si, CACHE_SIZE
+    jb .pcm_have
+    call refill_cache
+    xor si, si
+    mov [cache_pos], si
+.pcm_have:
+    mov ax, CACHE_SIZE
+    sub ax, si
+    cmp ax, cx
+    jbe .pcm_go
+    mov ax, cx
+.pcm_go:
+    add si, READ_BUF
+    add [cache_pos], ax
+    sub cx, ax
+    push cx
+    mov cx, ax
+    rep movsb
+    pop cx
+    test cx, cx
+    jnz .pcm_chunk
+    ret
+%endif
+%endif
+
+%if CODEC_ID != 0
+emit_sample_ax:
+%if IS_16BIT
+    stosw
+%if CHANNELS == 2
+    add di, 2
+%endif
+%elif HW_TYPE == 1
+    add ax, 0x8000
+    mov al, ah
+    xor ah, ah
+    imul ax, PWM_RANGE
+    shr ax, 8
+    inc al
+    stosb
+%else
+    add ax, 0x8000
+    mov al, ah
+    stosb
+%if CHANNELS == 2
+    inc di
+%endif
+%endif
+    ret
+%endif
+%endif
+
+; ---------------- 0xB800 Real-Time Text UI & 16-Band Level Visualizer ----------------
+init_ui:
+    push es
+    mov ax, 0xB800
+    mov es, ax
+    xor di, di
+    mov cx, 80 * 25
+    mov ax, 0x0720
+    rep stosw
+
+    xor di, di
+    mov cx, 80
+    mov ax, 0x1F20
+    rep stosw
+    mov si, str_title
+    mov di, 4
+    mov ah, 0x1F
+    call print_str
+
+    mov si, str_info
+    mov di, 2 * 160 + 4
+    mov ah, 0x0B
+    call print_str
+
+    mov si, str_hw
+    mov di, 4 * 160 + 4
+    mov ah, 0x0A
+    call print_str
+
+    mov di, 6 * 160 + 4
+    mov ah, 0x08
+    mov al, '+'
+    stosw
+    mov cx, 66
+    mov al, '-'
+    rep stosw
+    mov al, '+'
+    stosw
+
+    mov di, 14 * 160 + 4
+    mov al, '+'
+    stosw
+    mov cx, 66
+    mov al, '-'
+    rep stosw
+    mov al, '+'
+    stosw
+
+    mov si, str_prog
+    mov di, 16 * 160 + 4
+    mov ah, 0x07
+    call print_str
+
+    mov si, str_blk
+    mov di, 17 * 160 + 4
+    mov ah, 0x08
+    call print_str
+
+    mov si, str_hint
+    mov di, 19 * 160 + 4
+    mov ah, 0x08
+    call print_str
+    pop es
+    ret
+
+print_str:
+.lp:
+    lodsb
+    test al, al
+    jz .done
+    stosw
+    jmp .lp
+.done:
+    ret
+
+%if HW_TYPE == 4
+update_ui_pit:
+    pusha
+    push es
+    xor bx, bx
+.dec_lp:
+    cmp byte [pit_bands + bx], 0
+    je .dec_nx
+    dec byte [pit_bands + bx]
+.dec_nx:
+    inc bx
+    cmp bx, 16
+    jb .dec_lp
+
+    mov ax, [pit_div]
+    test ax, ax
+    jz .draw_pit_bands
+
+    bsr cx, ax
+    mov bx, 14
+    sub bx, cx
+    shl bx, 1
+    test cx, cx
+    jz .pit_b_clamp
+    dec cx
+    bt ax, cx
+    jc .pit_b_clamp
+    inc bx
+.pit_b_clamp:
+    test bx, bx
+    jns .pit_b_lo
+    xor bx, bx
+.pit_b_lo:
+    cmp bx, 15
+    jbe .pit_b_ok
+    mov bx, 15
+.pit_b_ok:
+    mov byte [pit_bands + bx], 7
+    test bx, bx
+    jz .pit_no_l
+    cmp byte [pit_bands + bx - 1], 4
+    jae .pit_no_l
+    mov byte [pit_bands + bx - 1], 4
+.pit_no_l:
+    cmp bx, 15
+    jae .draw_pit_bands
+    cmp byte [pit_bands + bx + 1], 4
+    jae .draw_pit_bands
+    mov byte [pit_bands + bx + 1], 4
+
+.draw_pit_bands:
+    mov ax, 0xB800
+    mov es, ax
+    xor bx, bx
+.pb_band_loop:
+    mov dl, [pit_bands + bx]
+    xor dh, dh
+    mov cx, 7
+.pb_row_loop:
+    mov ax, 14
+    sub ax, cx
+    imul di, ax, 160
+    mov ax, bx
+    shl ax, 3
+    add di, 8
+    add di, ax
+    mov ax, 0x0720
+    cmp cx, dx
+    ja .pb_draw_cell
+    mov ah, 0x0A
+    cmp cx, 4
+    jb .pb_col_ok
+    mov ah, 0x0E
+    cmp cx, 6
+    jb .pb_col_ok
+    mov ah, 0x0C
+.pb_col_ok:
+    mov al, 0xDB
+.pb_draw_cell:
+    stosw
+    stosw
+    stosw
+    loop .pb_row_loop
+    inc bx
+    cmp bx, 16
+    jb .pb_band_loop
+    jmp update_ui_progress
+
+%else
+update_ui:
+    pusha
+    push es
+    mov ax, 0xB800
+    mov es, ax
+
+    mov bp, [write_off]
+    xor bx, bx
+.band_loop:
+    push ds
+    mov ax, DMA_SEG
+    mov ds, ax
+    mov si, bp
+    mov ax, bx
+    imul ax, HALF_BYTES / 16
+    add si, ax
+    xor dx, dx
+    mov cx, 4
+.s_loop:
+%if IS_16BIT
+    mov ax, [si]
+    test ax, ax
+    jns .abs16
+    neg ax
+.abs16:
+    shr ax, 12
+    add si, 32
+%else
+    mov al, [si]
+    xor ah, ah
+%if HW_TYPE == 1
+    sub ax, PWM_MID
+    jns .absp
+    neg ax
+.absp:
+    shr ax, 2
+%else
+    sub ax, 128
+    jns .abs8
+    neg ax
+.abs8:
+    shr ax, 4
+%endif
+    add si, 16
+%endif
+    cmp ax, dx
+    jbe .not_pk
+    mov dx, ax
+.not_pk:
+    loop .s_loop
+    pop ds
+    cmp dx, 7
+    jbe .h_ok
+    mov dx, 7
+.h_ok:
+    mov cx, 7
+.row_loop:
+    mov ax, 14
+    sub ax, cx
+    imul di, ax, 160
+    mov ax, bx
+    shl ax, 3
+    add di, 8
+    add di, ax
+
+    mov ax, 0x0720
+    cmp cx, dx
+    ja .draw_cell
+    mov ah, 0x0A
+    cmp cx, 4
+    jb .col_ok
+    mov ah, 0x0E
+    cmp cx, 6
+    jb .col_ok
+    mov ah, 0x0C
+.col_ok:
+    mov al, 0xDB
+.draw_cell:
+    stosw
+    stosw
+    stosw
+    loop .row_loop
+
+    inc bx
+    cmp bx, 16
+    jb .band_loop
+%endif
+
+update_ui_progress:
+    mov ax, [block_idx]
+    mov cx, 40
+    mul cx
+    mov cx, BLOCK_COUNT
+    div cx
+    cmp ax, 40
+    jbe .pb_len_ok
+    mov ax, 40
+.pb_len_ok:
+    mov dx, ax
+    mov di, 16 * 160 + 26
+    xor cx, cx
+.pb_loop:
+    mov ax, 0x08B0
+    cmp cx, dx
+    jae .pb_put
+    mov ax, 0x0ADB
+.pb_put:
+    stosw
+    inc cx
+    cmp cx, 40
+    jb .pb_loop
+
+    mov di, 17 * 160 + 26
+    mov ax, [block_idx]
+    call print_dec16
+    mov ax, 0x072F
+    stosw
+    mov ax, BLOCK_COUNT
+    call print_dec16
+    mov ax, 0x0720
+    stosw
+    stosw
+    mov ax, 0x0E23
+    stosw
+    mov ax, [loop_count]
+    call print_dec16
+    mov ax, 0x0720
+    stosw
+    stosw
+    stosw
+
+    pop es
+    popa
+    ret
+
+print_dec16:
+    push bx
+    push cx
+    push dx
+    mov bx, 10
+    xor cx, cx
+.d_push:
+    xor dx, dx
+    div bx
+    push dx
+    inc cx
+    test ax, ax
+    jnz .d_push
+    mov ah, 0x0F
+.d_pop:
+    pop dx
+    mov al, dl
+    add al, '0'
+    stosw
+    loop .d_pop
+    pop dx
+    pop cx
+    pop bx
+    ret
+
+; ---------------- Buffered BIOS INT 13h Disk Streaming ----------------
+read_u16:
+    push dx
+    call read_next_byte
+    mov dl, al
+    call read_next_byte
+    mov ah, al
+    mov al, dl
+    pop dx
+    ret
+
+read_next_byte:
+    push si
+    mov si, [cache_pos]
+    cmp si, CACHE_SIZE
+    jb .have_byte
+    call refill_cache
+    xor si, si
+.have_byte:
+    mov al, [READ_BUF + si]
+    inc si
+    mov [cache_pos], si
+    pop si
+    ret
+
+refill_cache:
+    pusha
+    push ds
+    push es
+    mov dl, [boot_drive]
+    mov si, dap
+    mov ah, 0x42
+    int 0x13
+    pop es
+    pop ds
+    jc disk_error
+    add dword [sector_idx], CACHE_SECTORS
+    adc dword [sector_idx + 4], 0
+    popa
+    ret
+
+disk_error:
+    cli
+    hlt
+    jmp disk_error
+
+str_title:  db 'MP3 -> 16-bit Real-Mode MBR Audio Player (NASM + SeaBIOS)', 0
+str_info:   db '${safeInfo}', 0
+str_hw:     db '${hwStr}', 0
+str_prog:   db 'Progress: [                                        ]  Status: PLAYING', 0
+str_blk:    db 'Block:    ', 0
+str_hint:   db 'Streaming compressed audio from BIOS INT 13h (no 64KB limit).', 0
+str_hw_err: db '${errHintStr}', 0
+
+${adpcmDataBlock}
+${ulawDataBlock}
+
+boot_drive:  db 0
+irq_pending: db 0
+active_half: db 0
+write_off:   dw 0
+play_pos:    dw 0
+cache_pos:   dw CACHE_SIZE
+blocks_left: dw BLOCK_COUNT
+block_idx:   dw 0
+loop_count:  dw 1
+pit_run:     dw 0
+pit_div:     dw 0
+last_pit:    dw 0
+pit_bands:   times 16 db 0
+pci_addr:    dd 0
+ac97_nam:    dw 0
+ac97_nabm:   dw 0
+hda_bar:     dd 0
+hda_sdo:     dd 0
+hda_cad_hi:  dd 0
+hda_afg:     db 1
+hda_w_cur:   db 0
+hda_w_left:  db 0
+hda_zdb:     db 0
+
+dap:
+    db 16, 0
+    dw CACHE_SECTORS
+    dw READ_BUF
+    dw 0x0000
+sector_idx:
+    dq DATA_START_LBA
+
+${bootSigBlock}
+
+audio_data:
+    incbin "audio.bin"
+end_of_data:
+
+times (TOTAL_SECTORS * 512) - ($ - $$) db 0
+`;
+    }
+
+    function getNasmBase() {
+      const v = $("opt-nasm-src").value;
+      if (v === "custom") return $("opt-nasm-custom").value.trim().replace(/\/+$/, "");
+      return v;
+    }
+
+    async function loadCreateNasm(base) {
+      if (state.nasmCache.has(base)) return state.nasmCache.get(base);
+
+      let ctor = null;
+      try {
+        const mod = await import(`${base}/nasm.js`);
+        if (typeof mod.default === "function") ctor = mod.default;
+        else if (typeof mod.createNasm === "function") ctor = mod.createNasm;
+      } catch (_) {}
+
+      if (!ctor) {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = `${base}/nasm.js`;
+          s.onload = resolve;
+          s.onerror = () => reject(new Error(`Failed to fetch ${base}/nasm.js`));
+          document.head.appendChild(s);
+        });
+        ctor = window.createNasm;
+      }
+      if (typeof ctor !== "function") {
+        throw new Error(`Loaded ${base}/nasm.js, but createNasm() was not found.`);
+      }
+      state.nasmCache.set(base, ctor);
+      return ctor;
+    }
+
+    async function invokeNasm(createNasm, base, asmText, binBytes) {
+      let stderr = "";
+      const nasm = await createNasm({
+        locateFile: (p) => `${base}/${p}`,
+        printErr: (t) => { stderr += t + "\n"; },
+      });
+      nasm.FS.writeFile("/boot.asm", asmText);
+      nasm.FS.writeFile("/audio.bin", binBytes);
+      let rc = 0;
+      try {
+        rc = nasm.callMain(["-f", "bin", "-I", "/", "/boot.asm", "-o", "/disk.img"]);
+      } catch (e) {
+        if (e && typeof e.status === "number") rc = e.status;
+        else throw e;
+      }
+      if (rc !== 0) throw new Error(stderr || `NASM exited with code ${rc}`);
+      return nasm.FS.readFile("/disk.img");
+    }
+
+    async function compileAutoSized(enc) {
+      const base = getNasmBase();
+      if (!base) throw new Error("Enter a NASM-Wasm base URL.");
+      const createNasm = await loadCreateNasm(base);
+
+      let chosenSectors = null, chosenAsm = "", lastErr = null;
+      for (const s2 of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        const probeAsm = generateAudioBootAsm(
+          enc.modeKey, enc.codec, enc.pitHz || enc.rate, enc.blockCount, enc.audioBin.length, s2, enc.infoLine, 1 + s2 + 32, enc.frameUs || 10000
+        );
+        try {
+          await invokeNasm(createNasm, base, probeAsm, new Uint8Array(0));
+          chosenSectors = s2;
+          chosenAsm = generateAudioBootAsm(
+            enc.modeKey, enc.codec, enc.pitHz || enc.rate, enc.blockCount, enc.audioBin.length, s2, enc.infoLine, null, enc.frameUs || 10000
+          );
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (!/TIMES|negative/i.test(String(err))) throw err;
+        }
+      }
+      if (chosenSectors === null) throw lastErr || new Error("Bootloader code exceeded 8 extra sectors.");
+
+      enc.asmSource = chosenAsm;
+      $("asm-preview").textContent = chosenAsm;
+
+      let diskImg = null;
+      if (enc.audioBin.length <= 3 * 1024 * 1024) {
+        try {
+          diskImg = await invokeNasm(createNasm, base, chosenAsm, enc.audioBin);
+        } catch (err) {
+          if (!/memory|oom|rangeerror|abort/i.test(String(err))) throw err;
+        }
+      }
+
+      if (!diskImg) {
+        const dataStartLba = 1 + chosenSectors;
+        const cacheSectors = 32;
+        const dataSectorsAligned = Math.ceil(Math.max(1, enc.audioBin.length) / (cacheSectors * 512)) * cacheSectors;
+        const totalSectors = Math.max(2048, dataStartLba + dataSectorsAligned);
+        const stubAsm = generateAudioBootAsm(
+          enc.modeKey, enc.codec, enc.pitHz || enc.rate, enc.blockCount, enc.audioBin.length, chosenSectors, enc.infoLine, dataStartLba, enc.frameUs || 10000
+        );
+        const stubImg = await invokeNasm(createNasm, base, stubAsm, new Uint8Array(0));
+        const dataOff = dataStartLba * 512;
+        const out = new Uint8Array(totalSectors * 512);
+        out.set(stubImg.subarray(0, dataOff), 0);
+        out.set(enc.audioBin, dataOff);
+        diskImg = out;
+      }
+
+      return { diskImg, extraSectors: chosenSectors };
+    }
+
+    function loadV86Script() {
+      return new Promise((resolve, reject) => {
+        if (window.V86 || window.V86Starter) return resolve();
+        const s = document.createElement("script");
+        s.src = `${V86_CDN}/libv86.js`;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("Failed to load libv86.js from CDN."));
+        document.head.appendChild(s);
+      });
+    }
+
+    function fitEmuScreen() {
+      const stage = $("emu-stage");
+      const textEl = $("vga_text");
+      const vgaCanvas = $("v86-screen-container").querySelector("canvas");
+      const vw = stage.clientWidth, vh = stage.clientHeight;
+      if (!vw || !vh || !textEl) return;
+      const isGfx = vgaCanvas && vgaCanvas.style.display !== "none";
+      if (isGfx) {
+        textEl.style.display = "none";
+        return;
+      }
+      textEl.style.display = "block";
+      const w = textEl.offsetWidth, h = textEl.offsetHeight;
+      if (!w || !h) return;
+      textEl.style.transform = `translate(-50%, -50%) scale(${vw / w}, ${vh / h})`;
+    }
+
+    new ResizeObserver(fitEmuScreen).observe($("emu-stage"));
+    new ResizeObserver(fitEmuScreen).observe($("vga_text"));
+    setInterval(fitEmuScreen, 250);
+
+    function setEmuControls(enabled) {
+      $("pause-btn").disabled = !enabled;
+      $("stop-btn").disabled = !enabled;
+      $("restart-btn").disabled = !enabled;
+    }
+
+    function showOverlay(msg) {
+      $("overlay-msg").innerHTML = msg;
+      $("emu-overlay").classList.remove("hidden");
+    }
+
+    function hideOverlay() {
+      $("emu-overlay").classList.add("hidden");
+    }
+
+    function stopEmulator(overlayText = null) {
+      if (state.emulator) {
+        try { state.emulator.stop(); state.emulator.destroy(); } catch (_) {}
+        state.emulator = null;
+      }
+      state.isPaused = false;
+      $("pause-btn").textContent = "⏸ Pause";
+      setEmuControls(false);
+      $("emu-badge").textContent = "Stopped";
+      $("emu-status").textContent = "Stopped";
+      if (overlayText) showOverlay(overlayText);
+    }
+
+    async function bootInV86(diskImg) {
+      showOverlay("Loading v86 &amp; SeaBIOS...");
+      await loadV86Script();
+      const V86Ctor = window.V86 || window.V86Starter;
+      if (!V86Ctor) throw new Error("v86 failed to initialize.");
+
+      stopEmulator();
+      stopPreviewAudio();
+      const screen = $("v86-screen-container");
+      screen.innerHTML = '<div id="vga_text"></div><canvas style="display:none"></canvas>';
+      $("emu-badge").textContent = "Booting...";
+      $("emu-status").textContent = `Booting @ ${emuSpeed}x`;
+      showOverlay("Booting SeaBIOS...");
+
+      const buf = diskImg.buffer.slice(diskImg.byteOffset, diskImg.byteOffset + diskImg.byteLength);
+      state.emulator = new V86Ctor({
+        wasm_path: `${V86_CDN}/v86.wasm`,
+        bios: { url: `${BIOS_CDN}/seabios.bin` },
+        vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
+        screen_container: screen,
+        hda: { buffer: buf },
+        memory_size: 32 * 1024 * 1024,
+        vga_memory_size: 4 * 1024 * 1024,
+        disable_keyboard: true,
+        disable_mouse: true,
+        disable_speaker: false,
+        autostart: true,
+      });
+
+      state.emulator.add_listener("emulator-ready", () => {
+        hideOverlay();
+        setEmuControls(true);
+        const hw = AUDIO_MODES[$("opt-mode").value]?.hwType;
+        $("emu-badge").textContent = hw === "pit3" ? "Playing (PIT Mode 3)" : "Playing (SB16)";
+        $("emu-status").textContent = `Running @ ${emuSpeed}x`;
+        fitEmuScreen();
+      });
+      state.emulator.add_listener("screen-set-mode", fitEmuScreen);
+      state.emulator.add_listener("screen-set-size-text", () => {
+        const hw = AUDIO_MODES[$("opt-mode").value]?.hwType;
+        $("emu-badge").textContent = hw === "pit3" ? "Playing (PIT Mode 3)" : "Playing (SB16)";
+        fitEmuScreen();
+      });
+    }
+
+    function setBuildButtonsDisabled(disabled) {
+      $("btn-compile-boot").disabled = disabled || !state.encoded;
+      $("btn-compile-only").disabled = disabled || !state.encoded;
+      $("btn-encode-only").disabled = disabled;
+    }
+
+    async function compileDiskImage(bootInBrowser) {
+      if (bootInBrowser) unlockWebAudio();
+      const jobId = ++state.jobSeq;
+      setBuildButtonsDisabled(true);
+      try {
+        let enc = state.encoded;
+        if (!enc) {
+          log("No encoded audio yet - encoding...");
+          enc = await encodeAllAudio(jobId);
+          if (!enc || jobId !== state.jobSeq) return;
+        }
+
+        setProgress(65, "Compiling boot.asm + audio.bin with NASM-Wasm...");
+        log("Compiling already-encoded audio.bin with real NASM-Wasm...");
+        const { diskImg, extraSectors } = await compileAutoSized(enc);
+        if (jobId !== state.jobSeq) return;
+
+        state.diskImg = diskImg;
+        const codeDesc = extraSectors === 0 ? "512B (0 extra)" : `512B + ${extraSectors}×512B`;
+        $("stat-boot").textContent = `${codeDesc} • ${fmtBytes(diskImg.length)}`;
+        $("btn-dl-img").disabled = false;
+
+        const qemuCmd = enc.mode.hwType === "pcspk"
+          ? enc.mode.qemuHint
+          : `"C:\\Program Files\\qemu\\qemu-system-i386w.exe" -audiodev dsound,id=snd0 ${enc.mode.qemuHint} -drive format=raw,file=audio_mbr.img`;
+
+        if (bootInBrowser && enc.mode.v86Ok) {
+          setProgress(90, "Booting image in v86...");
+          log(`NASM compiled ${fmtBytes(diskImg.length)} (${codeDesc}). Booting in v86...\nQEMU: ${qemuCmd}`);
+          await bootInV86(diskImg);
+          setProgress(100, "Done - Playing in v86", "bg-emerald-500");
+        } else {
+          setProgress(100, `Built ${fmtBytes(diskImg.length)} (${enc.mode.label})`, "bg-emerald-500");
+          const note = !enc.mode.v86Ok && bootInBrowser
+            ? `Note: v86 does not emulate ${enc.mode.label} (use SB16 or PIT Mode 3 in v86). Download audio_mbr.img for QEMU / Real Hardware!\n`
+            : "";
+          log(`${note}Ready! Built ${fmtBytes(diskImg.length)} (${codeDesc}).\nQEMU: ${qemuCmd}`);
+        }
+      } catch (err) {
+        console.error(err);
+        setProgress(100, "Error", "bg-rose-500");
+        log(err.message || String(err), true);
+      } finally {
+        setBuildButtonsDisabled(false);
+      }
+    }
+
+    async function runEncodeOnly() {
+      const jobId = ++state.jobSeq;
+      setBuildButtonsDisabled(true);
+      try {
+        const enc = await encodeAllAudio(jobId);
+        if (!enc || jobId !== state.jobSeq) return;
+        setProgress(100, "Encoded audio.bin - Ready to Compile", "bg-emerald-500");
+        log(`Encoded audio.bin for ${enc.mode.label}. Click 'Compile & Boot' or 'Build .IMG Only'.`);
+      } catch (err) {
+        console.error(err);
+        setProgress(100, "Error", "bg-rose-500");
+        log(err.message || String(err), true);
+      } finally {
+        setBuildButtonsDisabled(false);
+      }
+    }
+
+    async function loadAudioBytes(arrayBuffer, label = "track.mp3") {
+      const jobId = ++state.jobSeq;
+      setBuildButtonsDisabled(true);
+      stopPreviewAudio();
+      try {
+        setProgress(5, `Decoding ${label} with Web Audio...`);
+        const ctx = ensureAudioCtx();
+        const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+        if (jobId !== state.jobSeq) return;
+
+        const channels = [];
+        for (let c = 0; c < decoded.numberOfChannels; c++) {
+          channels.push(new Float32Array(decoded.getChannelData(c)));
+        }
+        state.sourceAudio = {
+          name: label,
+          sampleRate: decoded.sampleRate,
+          channels,
+          duration: decoded.duration,
+        };
+        $("audio-meta").textContent = `${label} • ${decoded.sampleRate} Hz • ${decoded.numberOfChannels}ch • ${decoded.duration.toFixed(1)}s`;
+
+        const enc = await encodeAllAudio(jobId);
+        if (!enc || jobId !== state.jobSeq) return;
+        setProgress(100, `Encoded ${label} (${enc.blockCount} blocks) - Ready to Compile`, "bg-emerald-500");
+        log(`Decoded & compressed ${label}. Press 'Compile & Boot' or 'Build .IMG Only'.`);
+      } catch (err) {
+        console.error(err);
+        setProgress(100, "Decode Error", "bg-rose-500");
+        log(err.message || String(err), true);
+      } finally {
+        setBuildButtonsDisabled(false);
+      }
+    }
+
+    async function loadDemoTrack() {
+      const jobId = ++state.jobSeq;
+      setBuildButtonsDisabled(true);
+      stopPreviewAudio();
+      try {
+        setProgress(5, "Generating demo synthwave track...");
+        const demo = makeDemoAudio();
+        state.sourceAudio = demo;
+        $("audio-meta").textContent = `${demo.name} • ${demo.sampleRate} Hz • 2ch • ${demo.duration.toFixed(1)}s`;
+        const enc = await encodeAllAudio(jobId);
+        if (!enc || jobId !== state.jobSeq) return;
+        setProgress(100, `Encoded ${demo.name} (${enc.blockCount} blocks) - Ready to Compile`, "bg-emerald-500");
+        log(`Encoded ${demo.name}. Press 'Play Preview' or 'Compile & Boot'.`);
+      } catch (err) {
+        console.error(err);
+        setProgress(100, "Error", "bg-rose-500");
+        log(err.message || String(err), true);
+      } finally {
+        setBuildButtonsDisabled(false);
+      }
+    }
+
+    function downloadBytes(bytes, name) {
+      const blob = new Blob([bytes], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = name; a.click();
+      rawSetTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    $("btn-browse-audio").addEventListener("click", () => $("audio-input").click());
+    $("audio-input").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0]; e.target.value = "";
+      if (!f) return;
+      loadAudioBytes(await f.arrayBuffer(), f.name);
+    });
+
+    const dz = $("drop-zone");
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("border-blue-500"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("border-blue-500"));
+    dz.addEventListener("drop", async (e) => {
+      e.preventDefault(); dz.classList.remove("border-blue-500");
+      const f = e.dataTransfer?.files?.[0];
+      if (!f) return;
+      loadAudioBytes(await f.arrayBuffer(), f.name);
+    });
+
+    $("btn-demo-audio").addEventListener("click", loadDemoTrack);
+    $("btn-prev-toggle").addEventListener("click", togglePreviewAudio);
+    $("btn-prev-stop").addEventListener("click", stopPreviewAudio);
+
+    $("opt-nasm-src").addEventListener("change", () => {
+      $("opt-nasm-custom").classList.toggle("hidden", $("opt-nasm-src").value !== "custom");
+    });
+
+    for (const id of [
+      "opt-mode", "opt-codec", "opt-rate", "opt-speed",
+      "opt-trim-sec", "opt-sil-thresh", "opt-normalize", "opt-dither"
+    ]) {
+      $(id).addEventListener("change", () => {
+        if (state.sourceAudio) runEncodeOnly();
+      });
+    }
+
+    $("btn-encode-only").addEventListener("click", runEncodeOnly);
+    $("btn-compile-boot").addEventListener("click", () => compileDiskImage(true));
+    $("btn-compile-only").addEventListener("click", () => compileDiskImage(false));
+
+    $("pause-btn").addEventListener("click", () => {
+      if (!state.emulator) return;
+      state.isPaused = !state.isPaused;
+      if (state.isPaused) {
+        state.emulator.stop();
+        $("pause-btn").textContent = "▶ Resume";
+        $("emu-badge").textContent = "Paused";
+        $("emu-status").textContent = `Paused @ ${emuSpeed}x`;
+      } else {
+        state.emulator.run();
+        $("pause-btn").textContent = "⏸ Pause";
+        $("emu-badge").textContent = "Playing";
+        $("emu-status").textContent = `Running @ ${emuSpeed}x`;
+      }
+    });
+
+    $("stop-btn").addEventListener("click", () => {
+      const screen = $("v86-screen-container");
+      screen.innerHTML = '<div id="vga_text"></div><canvas style="display:none"></canvas>';
+      stopEmulator('Stopped - press <span class="text-emerald-400 font-semibold">▶ Compile &amp; Boot (Encoded)</span> to run again.');
+    });
+
+    $("restart-btn").addEventListener("click", () => {
+      if (!state.emulator) return;
+      if (state.isPaused) {
+        state.isPaused = false;
+        $("pause-btn").textContent = "⏸ Pause";
+        state.emulator.run();
+      }
+      state.emulator.restart();
+      $("emu-badge").textContent = "Playing";
+      $("emu-status").textContent = `Running @ ${emuSpeed}x`;
+    });
+
+    $("emu-speed").addEventListener("change", () => {
+      const v = parseFloat($("emu-speed").value) || 1;
+      setEmuClockSpeed(v);
+      if (state.emulator) {
+        $("emu-status").textContent = `${state.isPaused ? "Paused" : "Running"} @ ${v}x`;
+      }
+    });
+
+    $("btn-dl-img").addEventListener("click", () => state.diskImg && downloadBytes(state.diskImg, "audio_mbr.img"));
+    $("btn-dl-asm").addEventListener("click", () => state.encoded?.asmSource && downloadBytes(new TextEncoder().encode(state.encoded.asmSource), "boot.asm"));
+    $("btn-dl-bin").addEventListener("click", () => state.encoded?.audioBin && downloadBytes(state.encoded.audioBin, "audio.bin"));
+
+    loadDemoTrack();
+  </script>
+</body>
+</html>
