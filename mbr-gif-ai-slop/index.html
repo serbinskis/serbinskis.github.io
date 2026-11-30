@@ -64,7 +64,7 @@
       <div>
         <h1 class="text-lg font-bold tracking-tight text-blue-400">GIF → 16-bit Real-Mode MBR / Text / VBE Builder</h1>
         <p class="text-xs text-slate-400">
-          Per-frame GIF delays, RAM backbuffer + VSync blit, color limit &amp; Median Cut / Greedy palette, async yielding, real NASM-Wasm, and v86 playback.
+          Skip + RLE + bank-local LZ77, dirty-bank 32-bit blits, duplicate-frame folding, Median Cut / Greedy palettes, real NASM-Wasm &amp; v86.
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -176,23 +176,32 @@
               </div>
             </div>
             <div>
-              <label class="block font-semibold text-slate-300 mb-1">Yield Every N Frames / NASM</label>
+              <label class="block font-semibold text-slate-300 mb-1">Delta Tol (0=Exact) / Yield N</label>
               <div class="flex gap-2">
-                <input id="opt-yield-n" type="number" min="1" max="50" value="2" title="Yield to browser UI every N frames so long GIFs don't hang the tab" class="w-16 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
-                <select id="opt-nasm-src" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-lg p-2">
-                  <option value="https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm" selected>GitHub CDN (WorkbenchNP2)</option>
-                  <option value=".">Local (./nasm.js)</option>
-                  <option value="custom">Custom URL...</option>
-                </select>
+                <input id="opt-delta-tol" type="number" min="0" max="40" value="0" title="Temporal pixel tolerance (0 = lossless exact; try 4-12 for smaller noisy GIFs)" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
+                <input id="opt-yield-n" type="number" min="1" max="50" value="2" title="Yield to browser UI every N frames" class="w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 font-mono" />
               </div>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="block font-semibold text-slate-300 mb-1">NASM-Wasm Source</label>
+              <select id="opt-nasm-src" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2">
+                <option value="https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm" selected>GitHub CDN (WorkbenchNP2 2.16.03)</option>
+                <option value=".">Local Hosted (./nasm.js)</option>
+                <option value="custom">Custom URL...</option>
+              </select>
               <input id="opt-nasm-custom" type="text" placeholder="https://.../nasm-folder" class="hidden mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg p-1.5 font-mono" />
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-slate-300">
-            <label class="flex items-center gap-2 cursor-pointer" title="Uses RAM backbuffer + VSync rep movsw for modes <= 480 KB, and blanks 0x3C0 bit 5 on Frame 0 for > 480 KB VBE modes">
+          <div class="flex flex-wrap items-center gap-4 pt-1 text-slate-300">
+            <label class="flex items-center gap-2 cursor-pointer" title="Uses RAM backbuffer + dirty-bank 32-bit blit for modes <= 480 KB, and Frame-0 blanking for > 480 KB VBE modes">
               <input id="opt-noscan" type="checkbox" checked class="accent-blue-500" />
-              <span>Anti-Scanline Drawing (RAM Backbuffer / VSync + Frame-0 VBE Blank)</span>
+              <span>Anti-Scanline + LZ77</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer" title="Wait for VGA vertical retrace before blitting backbuffer (uncheck for max FPS in big modes)">
+              <input id="opt-vsync" type="checkbox" checked class="accent-blue-500" />
+              <span>Wait VSync</span>
             </label>
           </div>
 
@@ -256,7 +265,6 @@
             </div>
           </div>
 
-          <!-- Progress Bar -->
           <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex flex-col gap-1.5">
             <div class="flex justify-between items-center text-[11px] font-mono">
               <span id="prog-label" class="text-slate-300">Idle</span>
@@ -302,7 +310,6 @@
     const rawClearTimeout = window.clearTimeout.bind(window);
     const yieldFrame = () => new Promise((r) => rawSetTimeout(r, 0));
 
-    // Monotonic Clock & Timer Scaling for v86 Emulator Speed
     let emuSpeed = 1.0;
     const origPerfNow = performance.now.bind(performance);
     let perfRealBase = origPerfNow();
@@ -417,7 +424,7 @@
       previewIdx: 0,
       previewPlaying: true,
       previewTimer: null,
-      encoded: null,        // { mode, framesBin, frameCount, useNoScan, asmSource }
+      encoded: null,
       diskImg: null,
       emulator: null,
       isPaused: false,
@@ -461,7 +468,6 @@
       return { limit, custom: true };
     }
 
-    // ---------------- Demo GIF Generator ----------------
     function makeDemoGif() {
       const w = 160, h = 100, frames = 20;
       const buf = new Uint8Array(w * h * frames * 2);
@@ -498,7 +504,6 @@
       return buf.slice(0, gw.end());
     }
 
-    // ---------------- Async GIF Extraction ----------------
     async function extractGifFrames(gifBytes, jobId) {
       const reader = new GifReader(gifBytes);
       const gw = reader.width, gh = reader.height, count = reader.numFrames();
@@ -540,7 +545,6 @@
       return frames;
     }
 
-    // ---------------- Scale Frame ----------------
     const srcCanvas = document.createElement("canvas");
     const srcCtx = srcCanvas.getContext("2d");
     const dstCanvas = document.createElement("canvas");
@@ -580,13 +584,11 @@
       return dstCtx.getImageData(0, 0, mode.w, mode.h);
     }
 
-    // ---------------- Palette Builders: Median Cut & Greedy (Most Frequent) ----------------
     function buildPaletteFromSamples(sampleRgbaArrays, maxColors, algo, sortLuminance = false) {
       const targetPerFrame = Math.max(400, Math.floor(120000 / Math.max(1, sampleRgbaArrays.length)));
-
-      // Count in 6-bit VGA DAC space (0..63) so identical DAC entries merge naturally
       const dacCounts = new Map();
       const rgbCounts = new Map();
+
       for (const data of sampleRgbaArrays) {
         const totalPx = data.length >> 2;
         const step = Math.max(1, Math.floor(totalPx / targetPerFrame)) * 4;
@@ -612,14 +614,12 @@
           return [(dr << 2) | (dr >> 4), (dg << 2) | (dg >> 4), (db << 2) | (db >> 4)];
         });
       } else if (algo === "greedy") {
-        // Greedy Popularity: sort 6-bit VGA colors by pixel count descending, take top maxColors
         const sorted = Array.from(dacCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, maxColors);
         rawColors = sorted.map(([key]) => {
           const dr = (key >> 12) & 63, dg = (key >> 6) & 63, db = key & 63;
           return [(dr << 2) | (dr >> 4), (dg << 2) | (dg >> 4), (db << 2) | (db >> 4)];
         });
       } else {
-        // Median Cut
         const makeBucket = (entries) => {
           let minR = 255, maxR = 0, minG = 255, maxG = 0, minB = 255, maxB = 0, w = 0;
           for (let i = 0; i < entries.length; i++) {
@@ -707,13 +707,16 @@
       return best;
     }
 
-    function quantizeWithPalette(imageData, pal, ditherMode, colorCap) {
+    function quantizeWithPalette(imageData, pal, ditherMode, colorCap, prevState, deltaTol, lockPrevIndex) {
       const { width: w, height: h, data } = imageData;
       const indices = new Uint8Array(w * h);
       const previewRgba = new Uint8ClampedArray(w * h * 4);
       const rgb8 = pal.rgb8;
       const cache = new Map();
       const effectiveDither = pal.exactFit ? "none" : ditherMode;
+      const tol3 = deltaTol * 3;
+      const prevRgba = prevState ? prevState.rgba : null;
+      const prevIdx = (prevState && lockPrevIndex) ? prevState.indices : null;
 
       if (effectiveDither === "fs") {
         const buf = new Float32Array(w * h * 3);
@@ -722,14 +725,28 @@
         }
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
-            const p = (y * w + x) * 3;
+            const pIdx = y * w + x;
+            const q = pIdx * 4;
+            if (prevIdx && tol3 > 0) {
+              const dr = Math.abs(data[q] - prevRgba[q]);
+              const dg = Math.abs(data[q + 1] - prevRgba[q + 1]);
+              const db = Math.abs(data[q + 2] - prevRgba[q + 2]);
+              if (dr + dg + db <= tol3) {
+                const ci = prevIdx[pIdx];
+                indices[pIdx] = ci;
+                previewRgba[q] = prevRgba[q]; previewRgba[q + 1] = prevRgba[q + 1];
+                previewRgba[q + 2] = prevRgba[q + 2]; previewRgba[q + 3] = 255;
+                continue;
+              }
+            }
+
+            const p = pIdx * 3;
             const r = Math.max(0, Math.min(255, Math.round(buf[p])));
             const g = Math.max(0, Math.min(255, Math.round(buf[p + 1])));
             const b = Math.max(0, Math.min(255, Math.round(buf[p + 2])));
             const ci = nearestColorIndex(r, g, b, rgb8, cache);
-            indices[y * w + x] = ci;
+            indices[pIdx] = ci;
             const pr = rgb8[ci][0], pg = rgb8[ci][1], pb = rgb8[ci][2];
-            const q = (y * w + x) * 4;
             previewRgba[q] = pr; previewRgba[q + 1] = pg; previewRgba[q + 2] = pb; previewRgba[q + 3] = 255;
 
             const er = buf[p] - pr, eg = buf[p + 1] - pg, eb = buf[p + 2] - pb;
@@ -751,8 +768,23 @@
         for (let y = 0; y < h; y++) {
           const bRow = BAYER4[y & 3];
           for (let x = 0; x < w; x++) {
-            const q = (y * w + x) * 4;
+            const pIdx = y * w + x;
+            const q = pIdx * 4;
             let r = data[q], g = data[q + 1], b = data[q + 2];
+
+            if (prevRgba && tol3 > 0) {
+              const diff = Math.abs(r - prevRgba[q]) + Math.abs(g - prevRgba[q + 1]) + Math.abs(b - prevRgba[q + 2]);
+              if (diff <= tol3) {
+                if (prevIdx) {
+                  indices[pIdx] = prevIdx[pIdx];
+                  previewRgba[q] = prevRgba[q]; previewRgba[q + 1] = prevRgba[q + 1];
+                  previewRgba[q + 2] = prevRgba[q + 2]; previewRgba[q + 3] = 255;
+                  continue;
+                }
+                r = prevRgba[q]; g = prevRgba[q + 1]; b = prevRgba[q + 2];
+              }
+            }
+
             if (spread) {
               const off = ((bRow[x & 3] / 16) - 0.5) * spread;
               r = Math.max(0, Math.min(255, Math.round(r + off)));
@@ -760,7 +792,7 @@
               b = Math.max(0, Math.min(255, Math.round(b + off)));
             }
             const ci = nearestColorIndex(r, g, b, rgb8, cache);
-            indices[y * w + x] = ci;
+            indices[pIdx] = ci;
             previewRgba[q] = rgb8[ci][0]; previewRgba[q + 1] = rgb8[ci][1]; previewRgba[q + 2] = rgb8[ci][2]; previewRgba[q + 3] = 255;
           }
         }
@@ -768,11 +800,13 @@
       return { indices, previewRgba };
     }
 
-    function quantizeFrame(imageData, mode, palette, ditherMode, colorLimit) {
+    function quantizeFrame(imageData, mode, palette, ditherMode, colorLimit, prevState, deltaTol, samePaletteAsPrev) {
       const { width: w, height: h, data } = imageData;
 
       if (mode.colors <= 256) {
-        const { indices, previewRgba } = quantizeWithPalette(imageData, palette, ditherMode, colorLimit);
+        const { indices, previewRgba } = quantizeWithPalette(
+          imageData, palette, ditherMode, colorLimit, prevState, deltaTol, samePaletteAsPrev
+        );
         let planes;
         if (mode.isText) {
           const cells = mode.cols * mode.rows;
@@ -814,31 +848,44 @@
         } else {
           planes = [indices];
         }
-        return { planes, previewImageData: new ImageData(previewRgba, w, h) };
+        return { planes, previewImageData: new ImageData(previewRgba, w, h), indices, rgba: previewRgba };
       }
 
-      // 16bpp / 24bpp VBE: if user set a custom color limit (<=256), quantize to palette first!
       let srcPixels = data;
       if (palette) {
-        const q = quantizeWithPalette(imageData, palette, ditherMode, colorLimit);
+        const q = quantizeWithPalette(imageData, palette, ditherMode, colorLimit, prevState, deltaTol, false);
         srcPixels = q.previewRgba;
       }
 
       const previewRgba = new Uint8ClampedArray(w * h * 4);
       const out = new Uint8Array(w * h * mode.bpp);
       const spread = (!palette && ditherMode === "bayer" && mode.bpp === 2) ? 7 : 0;
+      const tol3 = deltaTol * 3;
+      const prevRgba = (!palette && prevState && tol3 > 0) ? prevState.rgba : null;
+
       let o = 0;
       for (let y = 0; y < h; y++) {
         const bRow = BAYER4[y & 3];
         for (let x = 0; x < w; x++) {
           const q = (y * w + x) * 4;
           let r = srcPixels[q], g = srcPixels[q + 1], b = srcPixels[q + 2];
-          if (spread) {
+          let keptPrev = false;
+
+          if (prevRgba) {
+            const diff = Math.abs(r - prevRgba[q]) + Math.abs(g - prevRgba[q + 1]) + Math.abs(b - prevRgba[q + 2]);
+            if (diff <= tol3) {
+              r = prevRgba[q]; g = prevRgba[q + 1]; b = prevRgba[q + 2];
+              keptPrev = true;
+            }
+          }
+
+          if (spread && !keptPrev) {
             const off = ((bRow[x & 3] / 16) - 0.5) * spread;
             r = Math.max(0, Math.min(255, Math.round(r + off)));
             g = Math.max(0, Math.min(255, Math.round(g + off)));
             b = Math.max(0, Math.min(255, Math.round(b + off)));
           }
+
           if (mode.bpp === 2) {
             const r5 = r >> 3, g6 = g >> 2, b5 = b >> 3;
             const v = (r5 << 11) | (g6 << 5) | b5;
@@ -853,10 +900,10 @@
           }
         }
       }
-      return { planes: [out], previewImageData: new ImageData(previewRgba, w, h) };
+      return { planes: [out], previewImageData: new ImageData(previewRgba, w, h), indices: null, rgba: previewRgba };
     }
 
-    // ---------------- Delta + RLE Encoder ----------------
+    // ---------------- Skip + RLE + Bank-Local LZ77 Encoder ----------------
     function unitEq(a, ia, b, ib, bpp) {
       const pa = ia * bpp, pb = ib * bpp;
       if (bpp === 1) return a[pa] === b[pb];
@@ -864,10 +911,49 @@
       return a[pa] === b[pb] && a[pa + 1] === b[pb + 1] && a[pa + 2] === b[pb + 2];
     }
 
-    function encodePlaneStream(cur, prev, bpp, allowSkip) {
-      const units = cur.length / bpp;
+    function encodePlaneStream(cur, prev, bpp, allowSkip, allowLz77) {
+      const lenBytes = cur.length;
+      const units = lenBytes / bpp;
       const out = [], lit = [];
       let litUnits = 0;
+
+      // 4-byte hash chain for bank-local LZ77
+      let head = null, chain = null;
+      const HASH_BITS = 15;
+      const HASH_MASK = (1 << HASH_BITS) - 1;
+      if (allowLz77) {
+        head = new Int32Array(1 << HASH_BITS).fill(-1);
+        chain = new Int32Array(lenBytes).fill(-1);
+      }
+
+      const hash4 = (pos) => {
+        const v = (cur[pos] << 24) ^ (cur[pos + 1] << 16) ^ (cur[pos + 2] << 8) ^ cur[pos + 3];
+        return ((v * 2654435761) >>> (32 - HASH_BITS)) & HASH_MASK;
+      };
+
+      const insertHashRange = (startByte, countBytes) => {
+        if (!allowLz77) return;
+        // For huge solid runs, inserting first/last 8 bytes avoids pathological hash chains
+        const lim = countBytes > 32 ? 8 : countBytes;
+        for (let k = 0; k < lim; k++) {
+          const p = startByte + k;
+          if (p + 3 < lenBytes) {
+            const h = hash4(p);
+            chain[p] = head[h];
+            head[h] = p;
+          }
+        }
+        if (countBytes > 32) {
+          for (let k = countBytes - 8; k < countBytes; k++) {
+            const p = startByte + k;
+            if (p + 3 < lenBytes) {
+              const h = hash4(p);
+              chain[p] = head[h];
+              head[h] = p;
+            }
+          }
+        }
+      };
 
       const flushLit = () => {
         if (litUnits === 0) return;
@@ -886,25 +972,71 @@
             flushLit();
             if (skip <= 63) out.push(skip);
             else out.push(0x40 | (skip >> 8), skip & 0xFF);
+            insertHashRange(i * bpp, skip * bpp);
             i += skip;
             continue;
           }
         }
 
         let rep = 1;
-        while (rep < 8191 && i + rep < units && unitEq(cur, i, cur, i + rep, bpp)) rep++;
+        while (rep < 4095 && i + rep < units && unitEq(cur, i, cur, i + rep, bpp)) rep++;
         if (rep >= (litUnits > 0 ? (bpp === 1 ? 3 : 2) : 2)) {
           flushLit();
           if (rep <= 33) out.push(0xC0 | (rep - 2));
           else out.push(0xE0 | (rep >> 8), rep & 0xFF);
           const p = i * bpp;
           for (let b = 0; b < bpp; b++) out.push(cur[p + b]);
+          insertHashRange(p, rep * bpp);
           i += rep;
           continue;
         }
 
+        if (allowLz77) {
+          const bytePos = i * bpp;
+          const bankOff = bytePos & 0xFFFF;
+          const bankStart = bytePos & ~0xFFFF;
+          // Keep DI strictly <= 0xFFFF inside COPY_BACK so segment never wraps mid-copy
+          const rawMaxBytes = Math.min(4095, 65535 - bankOff, lenBytes - bytePos);
+          const maxBytes = bpp > 1 ? (rawMaxBytes - (rawMaxBytes % bpp)) : rawMaxBytes;
+          const minUsefulBytes = litUnits > 0 ? 6 : 5;
+
+          if (maxBytes >= minUsefulBytes && bytePos + 3 < lenBytes) {
+            let bestLen = 0, bestDist = 0;
+            let pCand = head[hash4(bytePos)];
+            let steps = 0;
+            while (pCand >= bankStart && steps < 32) {
+              if (
+                cur[pCand] === cur[bytePos] &&
+                cur[pCand + 1] === cur[bytePos + 1] &&
+                cur[pCand + 2] === cur[bytePos + 2] &&
+                cur[pCand + 3] === cur[bytePos + 3]
+              ) {
+                let l = 4;
+                while (l < maxBytes && cur[pCand + l] === cur[bytePos + l]) l++;
+                if (bpp > 1) l -= (l % bpp);
+                if (l > bestLen) {
+                  bestLen = l;
+                  bestDist = bytePos - pCand;
+                  if (bestLen === maxBytes) break;
+                }
+              }
+              pCand = chain[pCand];
+              steps++;
+            }
+
+            if (bestLen >= minUsefulBytes && bestDist >= 1 && bestDist <= bankOff) {
+              flushLit();
+              out.push(0xF0 | ((bestLen >> 8) & 0x0F), bestLen & 0xFF, bestDist & 0xFF, (bestDist >> 8) & 0xFF);
+              insertHashRange(bytePos, bestLen);
+              i += bestLen / bpp;
+              continue;
+            }
+          }
+        }
+
         const p = i * bpp;
         for (let b = 0; b < bpp; b++) lit.push(cur[p + b]);
+        insertHashRange(p, bpp);
         litUnits++;
         if (litUnits === 64) flushLit();
         i++;
@@ -915,9 +1047,16 @@
       return new Uint8Array(out);
     }
 
+    function arraysEqual(a, b) {
+      if (!a || !b || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    }
+
     // ---------------- NASM Source Generator ----------------
-    function generateBootAsm(mode, frameCount, totalDataBytes, stage2Sectors, useNoScan) {
+    function generateBootAsm(mode, frameCount, totalDataBytes, stage2Sectors, useNoScan, useVsync) {
       const useBackbuf = (useNoScan && mode.canBackbuf) ? 1 : 0;
+      const allowLz77 = (useBackbuf && !mode.isText) ? 1 : 0;
       const blankFrame0 = (useNoScan && !useBackbuf && mode.isVbe) ? 1 : 0;
       const DATA_START_LBA = 1 + stage2Sectors;
       const CACHE_SECTORS = 32;
@@ -926,8 +1065,8 @@
 
       const bankCount = mode.isBanked ? Math.ceil(mode.vramBytes / 65536) : 1;
       const lastBankRem = mode.isBanked ? (mode.vramBytes % 65536 || 65536) : mode.vramBytes;
-      const lastBankWords = Math.ceil(lastBankRem / 2);
-      const planeWords = Math.ceil(mode.vramBytes / 2);
+      const lastBankDwords = Math.ceil(lastBankRem / 4);
+      const planeDwords = Math.ceil(mode.vramBytes / 4);
       const textCells = mode.isText ? (mode.cols * mode.rows) : 0;
 
       const stage1Block = stage2Sectors === 0
@@ -984,32 +1123,34 @@ dw 0xAA55`
       return `[BITS 16]
 [ORG 0x7C00]
 
-%define VIDEO_MODE      0x${mode.code.toString(16).toUpperCase().padStart(4, "0")}
-%define IS_TEXT         ${mode.isText}
-%define TEXT_8X8        ${mode.font8x8 || 0}
-%define TEXT_CELLS      ${textCells}
-%define TEXT_FILL_WORD  0x${(mode.fillWord || 0).toString(16).toUpperCase().padStart(4, "0")}
-%define IS_VBE          ${mode.isVbe}
-%define IS_BANKED       ${mode.isBanked}
-%define IS_PLANAR       ${mode.isPlanar}
-%define NEED_EGA_ID     ${mode.needEga}
-%define BPP             ${mode.bpp}
-%define PLANE_COUNT     ${mode.planes}
-%define PLANE_WORDS     ${planeWords}
-%define BANK_COUNT      ${bankCount}
-%define LAST_BANK_WORDS ${lastBankWords}
-%define USE_BACKBUF     ${useBackbuf}
-%define BLANK_FRAME0    ${blankFrame0}
-%define FRAME_COUNT     ${frameCount}
-%define VRAM_SEG        0x${mode.isText ? "B800" : "A000"}
-%define BACKBUF_SEG     0x1000
-%define DATA_START_LBA  ${DATA_START_LBA}
-%define CACHE_SECTORS   ${CACHE_SECTORS}
-%define CACHE_SIZE      (CACHE_SECTORS * 512)
-%define VBE_INFO        0x8800
-%define PAL_BUF         0x8A00
-%define READ_BUF        0x9000
-%define TOTAL_SECTORS   ${TOTAL_SECTORS}
+%define VIDEO_MODE        0x${mode.code.toString(16).toUpperCase().padStart(4, "0")}
+%define IS_TEXT           ${mode.isText}
+%define TEXT_8X8          ${mode.font8x8 || 0}
+%define TEXT_CELLS        ${textCells}
+%define TEXT_FILL_WORD    0x${(mode.fillWord || 0).toString(16).toUpperCase().padStart(4, "0")}
+%define IS_VBE            ${mode.isVbe}
+%define IS_BANKED         ${mode.isBanked}
+%define IS_PLANAR         ${mode.isPlanar}
+%define NEED_EGA_ID       ${mode.needEga}
+%define BPP               ${mode.bpp}
+%define PLANE_COUNT       ${mode.planes}
+%define PLANE_DWORDS      ${planeDwords}
+%define BANK_COUNT        ${bankCount}
+%define LAST_BANK_DWORDS  ${lastBankDwords}
+%define USE_BACKBUF       ${useBackbuf}
+%define ALLOW_LZ77        ${allowLz77}
+%define USE_VSYNC         ${useVsync ? 1 : 0}
+%define BLANK_FRAME0      ${blankFrame0}
+%define FRAME_COUNT       ${frameCount}
+%define VRAM_SEG          0x${mode.isText ? "B800" : "A000"}
+%define BACKBUF_SEG       0x1000
+%define DATA_START_LBA    ${DATA_START_LBA}
+%define CACHE_SECTORS     ${CACHE_SECTORS}
+%define CACHE_SIZE        (CACHE_SECTORS * 512)
+%define VBE_INFO          0x8800
+%define PAL_BUF           0x8A00
+%define READ_BUF          0x9000
+%define TOTAL_SECTORS     ${TOTAL_SECTORS}
 
 ${stage1Block}
 
@@ -1143,6 +1284,7 @@ frame_loop:
 
 %if USE_BACKBUF
     mov word [back_seg], BACKBUF_SEG
+    mov byte [dirty_banks], 0
 %endif
     mov byte [plane_mask], 1
     mov byte [planes_left], PLANE_COUNT
@@ -1152,6 +1294,9 @@ plane_loop:
     mov ax, [back_seg]
     mov es, ax
     add word [back_seg], 0x1000
+%if IS_BANKED
+    mov word [cur_bank], 0
+%endif
 %else
     mov ax, VRAM_SEG
     mov es, ax
@@ -1162,7 +1307,6 @@ plane_loop:
     inc dx
     mov al, [plane_mask]
     out dx, al
-    shl byte [plane_mask], 1
 %endif
 %if IS_BANKED
     mov word [cur_bank], 0
@@ -1177,21 +1321,19 @@ plane_loop:
 %endif
     call decode_stream
 
+    shl byte [plane_mask], 1
     dec byte [planes_left]
     jnz plane_loop
 
 %if USE_BACKBUF
+%if USE_VSYNC
     mov dx, 0x3DA
-    mov cx, 0xFFFF
-.vs1:
-    in al, dx
-    test al, 8
-    loopnz .vs1
     mov cx, 0xFFFF
 .vs2:
     in al, dx
     test al, 8
     loopz .vs2
+%endif
 
     mov cx, [pal_len]
     jcxz .skip_dac
@@ -1212,12 +1354,16 @@ plane_loop:
     loop .dac_out
 .skip_dac:
 
+    cmp byte [dirty_banks], 0
+    je .skip_blit
     mov ax, VRAM_SEG
     mov es, ax
 %if IS_PLANAR
     mov bl, 1
     mov si, BACKBUF_SEG
 .p_blit:
+    test [dirty_banks], bl
+    jz .p_skip
     mov dx, 0x3C4
     mov al, 0x02
     out dx, al
@@ -1229,10 +1375,11 @@ plane_loop:
     mov ds, si
     xor si, si
     xor di, di
-    mov cx, PLANE_WORDS
-    rep movsw
+    mov cx, PLANE_DWORDS
+    rep movsd
     pop ds
     pop si
+.p_skip:
     add si, 0x1000
     shl bl, 1
     cmp bl, 16
@@ -1241,21 +1388,27 @@ plane_loop:
     xor bx, bx
     mov si, BACKBUF_SEG
 .b_blit:
+    mov cl, bl
+    mov al, 1
+    shl al, cl
+    test [dirty_banks], al
+    jz .b_skip
     mov [cur_bank], bx
     call set_bank
-    mov cx, 0x8000
+    mov cx, 0x4000
     cmp bx, BANK_COUNT - 1
     jb .b_full
-    mov cx, LAST_BANK_WORDS
+    mov cx, LAST_BANK_DWORDS
 .b_full:
     push si
     push ds
     mov ds, si
     xor si, si
     xor di, di
-    rep movsw
+    rep movsd
     pop ds
     pop si
+.b_skip:
     add si, 0x1000
     inc bx
     cmp bx, BANK_COUNT
@@ -1266,10 +1419,11 @@ plane_loop:
     mov ds, ax
     xor si, si
     xor di, di
-    mov cx, ${mode.isText ? textCells : planeWords}
-    rep movsw
+    mov cx, ${mode.isText ? (textCells >> 1) : planeDwords}
+    rep movsd
     pop ds
 %endif
+.skip_blit:
 %endif
 
 %if BLANK_FRAME0
@@ -1309,14 +1463,19 @@ decode_stream:
     jb .do_skip
     cmp al, 0xC0
     jb .do_literal
+%if ALLOW_LZ77
+    cmp al, 0xF0
+    jae .do_lz77
+%endif
 
+    ; REPEAT: 0xC0..0xDF (2..33), 0xE0..0xEF (34..4095)
     test al, 0x20
     jnz .long_rep
     and ax, 0x001F
     add ax, 2
     jmp .rep_go
 .long_rep:
-    and ax, 0x001F
+    and ax, 0x000F
     mov ah, al
     call read_next_byte
 .rep_go:
@@ -1331,19 +1490,113 @@ decode_stream:
     call read_next_byte
     mov [rep_buf + 2], al
 %endif
-.rep_write:
+%if IS_TEXT
+.rep_text:
+    call mark_dirty
+.rep_tloop:
     mov al, [rep_buf]
     call write_vram_byte
-%if BPP >= 2
+    loop .rep_tloop
+%elif BPP == 1
+.rep1_chunk:
+    mov ax, cx
+%if IS_BANKED
+    mov bx, di
+    neg bx
+    test bx, bx
+    jz .rep1_go
+    cmp ax, bx
+    jbe .rep1_go
+    mov ax, bx
+.rep1_go:
+%endif
+%if USE_BACKBUF
+    call mark_dirty
+%endif
+    sub cx, ax
+    push cx
+    mov cx, ax
+    mov al, [rep_buf]
+    mov ah, al
+    shr cx, 1
+    rep stosw
+    jnc .rep1_even
+    stosb
+.rep1_even:
+    pop cx
+%if IS_BANKED
+    test di, di
+    jnz .rep1_more
+    call advance_bank
+.rep1_more:
+%endif
+    test cx, cx
+    jnz .rep1_chunk
+%elif BPP == 2
+.rep2_chunk:
+    mov ax, cx
+    shl ax, 1
+%if IS_BANKED
+    mov bx, di
+    neg bx
+    test bx, bx
+    jz .rep2_go
+    cmp ax, bx
+    jbe .rep2_go
+    mov ax, bx
+.rep2_go:
+%endif
+%if USE_BACKBUF
+    call mark_dirty
+%endif
+    mov dx, ax
+    shr dx, 1
+    sub cx, dx
+    push cx
+    mov cx, dx
+    mov ax, [rep_buf]
+    rep stosw
+    pop cx
+%if IS_BANKED
+    test di, di
+    jnz .rep2_more
+    call advance_bank
+.rep2_more:
+%endif
+    test cx, cx
+    jnz .rep2_chunk
+%else
+%if USE_BACKBUF
+    call mark_dirty
+%endif
+.rep3_write:
+    mov al, [rep_buf]
+    call write_vram_byte
     mov al, [rep_buf + 1]
     call write_vram_byte
-%endif
-%if BPP == 3
     mov al, [rep_buf + 2]
     call write_vram_byte
+    loop .rep3_write
 %endif
-    loop .rep_write
     jmp .cmd_loop
+
+%if ALLOW_LZ77
+.do_lz77:
+    and ax, 0x000F
+    mov ah, al
+    call read_next_byte
+    mov cx, ax
+    call read_u16
+    call mark_dirty
+    mov si, di
+    sub si, ax
+    push ds
+    push es
+    pop ds
+    rep movsb
+    pop ds
+    jmp .cmd_loop
+%endif
 
 .do_skip:
     test al, 0x40
@@ -1367,14 +1620,7 @@ decode_stream:
     add di, ax
 %if IS_BANKED
     jnc .cmd_loop
-    inc word [cur_bank]
-%if USE_BACKBUF
-    mov ax, es
-    add ax, 0x1000
-    mov es, ax
-%else
-    call set_bank
-%endif
+    call advance_bank
 %endif
     jmp .cmd_loop
 
@@ -1389,14 +1635,82 @@ decode_stream:
     add ax, dx
 %endif
     mov cx, ax
-.lit_loop:
+%if IS_TEXT
+%if USE_BACKBUF
+    call mark_dirty
+%endif
+.lit_text:
     call read_next_byte
     call write_vram_byte
-    loop .lit_loop
+    loop .lit_text
+%else
+.lit_chunk:
+    mov si, [cache_pos]
+    cmp si, CACHE_SIZE
+    jb .lit_have_cache
+    call refill_cache
+    xor si, si
+    mov [cache_pos], si
+.lit_have_cache:
+    mov ax, CACHE_SIZE
+    sub ax, si
+    cmp ax, cx
+    jbe .lit_cap_bank
+    mov ax, cx
+.lit_cap_bank:
+%if IS_BANKED
+    mov bx, di
+    neg bx
+    test bx, bx
+    jz .lit_go
+    cmp ax, bx
+    jbe .lit_go
+    mov ax, bx
+.lit_go:
+%endif
+%if USE_BACKBUF
+    call mark_dirty
+%endif
+    add si, READ_BUF
+    add [cache_pos], ax
+    sub cx, ax
+    push cx
+    mov cx, ax
+    rep movsb
+    pop cx
+%if IS_BANKED
+    test di, di
+    jnz .lit_more
+    call advance_bank
+.lit_more:
+%endif
+    test cx, cx
+    jnz .lit_chunk
+%endif
     jmp .cmd_loop
 .done:
     ret
 
+%if USE_BACKBUF
+mark_dirty:
+    push ax
+    push cx
+%if IS_PLANAR
+    mov al, [plane_mask]
+%elif IS_BANKED
+    mov cl, [cur_bank]
+    mov al, 1
+    shl al, cl
+%else
+    mov al, 1
+%endif
+    or [dirty_banks], al
+    pop cx
+    pop ax
+    ret
+%endif
+
+%if IS_TEXT || BPP == 3
 write_vram_byte:
     stosb
 %if IS_TEXT
@@ -1404,6 +1718,14 @@ write_vram_byte:
 %elif IS_BANKED
     test di, di
     jnz .ok
+    call advance_bank
+.ok:
+%endif
+    ret
+%endif
+
+%if IS_BANKED
+advance_bank:
     inc word [cur_bank]
 %if USE_BACKBUF
     push ax
@@ -1414,11 +1736,8 @@ write_vram_byte:
 %else
     call set_bank
 %endif
-.ok:
-%endif
     ret
 
-%if IS_BANKED
 set_bank:
     pusha
     push es
@@ -1481,6 +1800,7 @@ disk_error:
 boot_drive:  db 0
 planes_left: db 0
 plane_mask:  db 1
+dirty_banks: db 0
 rep_buf:     db 0, 0, 0
 cache_pos:   dw CACHE_SIZE
 frames_left: dw 0
@@ -1522,8 +1842,13 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
       const { limit: colorLimit, custom: hasCustomLimit } = getColorLimit(mode);
       const speed = parseFloat($("opt-speed").value) || 1;
       const fallbackMs = Math.max(10, parseInt($("opt-fallback-ms").value, 10) || 100);
+      const deltaTol = Math.max(0, Math.min(40, parseInt($("opt-delta-tol").value, 10) || 0));
       const useNoScan = $("opt-noscan").checked;
+      const useVsync = $("opt-vsync").checked;
       const yieldN = getYieldN();
+
+      const useBackbuf = useNoScan && mode.canBackbuf;
+      const allowLz77 = useBackbuf && !mode.isText;
 
       $("emu-stage").style.aspectRatio = mode.aspect;
       state.encoded = null;
@@ -1557,52 +1882,62 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
         );
       }
 
-      const chunks = [];
+      const records = []; // [{ palHeader: Uint8Array, streams: Uint8Array[], delayMs }]
       const previewFrames = [];
       let prevPlanes = null;
+      let prevState = null;
       let prevPalKey = "";
       let totalDelayMs = 0;
       let maxUsedPal = 0;
+      let foldedCount = 0;
 
       for (let f = 0; f < total; f++) {
         if (jobId !== state.jobSeq) return null;
         const { imageData, delayMs } = scaled[f];
         totalDelayMs += delayMs;
 
-        let pal = null, emitPal = false;
+        let pal = null, emitPal = false, samePaletteAsPrev = true;
         if (needPalette) {
           pal = globalPal || buildPaletteFromSamples([imageData.data], colorLimit, palAlgo, colorLimit === 2);
           maxUsedPal = Math.max(maxUsedPal, pal.dac.length);
-          if (mode.colors <= 256) {
-            const palKey = pal.dac.map((c) => c.join(",")).join(";");
-            if (f === 0 || palKey !== prevPalKey) {
-              emitPal = true;
-              prevPalKey = palKey;
+          const palKey = pal.dac.map((c) => c.join(",")).join(";");
+          samePaletteAsPrev = (f > 0 && palKey === prevPalKey);
+          if (mode.colors <= 256 && (f === 0 || !samePaletteAsPrev)) {
+            emitPal = true;
+          }
+          prevPalKey = palKey;
+        }
+
+        const q = quantizeFrame(
+          imageData, mode, pal, dither, colorLimit,
+          f > 0 ? prevState : null, deltaTol, samePaletteAsPrev
+        );
+        previewFrames.push({ imageData: q.previewImageData, delayMs });
+
+        // Duplicate-frame folding: identical pixels & no palette change -> fold delay into previous frame
+        if (f > 0 && !emitPal && q.planes.every((pl, idx) => arraysEqual(pl, prevPlanes[idx]))) {
+          records[records.length - 1].delayMs += delayMs;
+          foldedCount++;
+        } else {
+          const palCount = emitPal ? pal.dac.length : 0;
+          const palBytes = new Uint8Array(2 + palCount * 3);
+          new DataView(palBytes.buffer).setUint16(0, palCount, true);
+          if (emitPal) {
+            let o = 2;
+            for (const [dr, dg, db] of pal.dac) {
+              palBytes[o++] = dr; palBytes[o++] = dg; palBytes[o++] = db;
             }
           }
-        }
 
-        const { planes, previewImageData } = quantizeFrame(imageData, mode, pal, dither, colorLimit);
-        previewFrames.push({ imageData: previewImageData, delayMs });
-
-        const palCount = emitPal ? pal.dac.length : 0;
-        const header = new Uint8Array(6 + palCount * 3);
-        const dv = new DataView(header.buffer);
-        dv.setUint32(0, delayMs * 1000, true);
-        dv.setUint16(4, palCount, true);
-        if (emitPal) {
-          let o = 6;
-          for (const [dr, dg, db] of pal.dac) {
-            header[o++] = dr; header[o++] = dg; header[o++] = db;
+          const allowSkip = records.length > 0;
+          const streams = [];
+          for (let p = 0; p < mode.planes; p++) {
+            streams.push(encodePlaneStream(q.planes[p], allowSkip ? prevPlanes[p] : null, mode.bpp, allowSkip, allowLz77));
           }
+          records.push({ palBytes, streams, delayMs });
+          prevPlanes = q.planes;
+          prevState = { rgba: q.rgba, indices: q.indices };
         }
-        chunks.push(header);
-
-        const allowSkip = f > 0;
-        for (let p = 0; p < mode.planes; p++) {
-          chunks.push(encodePlaneStream(planes[p], allowSkip ? prevPlanes[p] : null, mode.bpp, allowSkip));
-        }
-        prevPlanes = planes;
 
         if ((f + 1) % yieldN === 0 || f === total - 1) {
           setProgress(30 + ((f + 1) / total) * 60, `Quantizing & compressing (${f + 1}/${total})...`);
@@ -1612,13 +1947,27 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
 
       if (jobId !== state.jobSeq) return null;
 
-      const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+      let totalLen = 0;
+      for (const r of records) {
+        totalLen += 4 + r.palBytes.length;
+        for (const s of r.streams) totalLen += s.length;
+      }
       const framesBin = new Uint8Array(totalLen);
+      const dv = new DataView(framesBin.buffer);
       let off = 0;
-      for (const c of chunks) { framesBin.set(c, off); off += c.length; }
+      for (const r of records) {
+        dv.setUint32(off, r.delayMs * 1000, true);
+        off += 4;
+        framesBin.set(r.palBytes, off);
+        off += r.palBytes.length;
+        for (const s of r.streams) {
+          framesBin.set(s, off);
+          off += s.length;
+        }
+      }
 
-      const asmSource = generateBootAsm(mode, total, framesBin.length, 0, useNoScan);
-      state.encoded = { mode, framesBin, frameCount: total, useNoScan, asmSource };
+      const asmSource = generateBootAsm(mode, records.length, framesBin.length, 0, useNoScan, useVsync);
+      state.encoded = { mode, framesBin, frameCount: records.length, useNoScan, useVsync, asmSource };
       state.previewFrames = previewFrames;
 
       const rawBytes = total * (mode.isText ? mode.cols * mode.rows : mode.w * mode.h * (mode.isPlanar ? 0.5 : mode.code === 0x0011 ? 0.125 : mode.bpp));
@@ -1629,7 +1978,9 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
         : `${mode.bpp * 8}-bit Direct`;
       $("stat-raw").textContent = fmtBytes(rawBytes);
       $("stat-comp").textContent = `${fmtBytes(framesBin.length)} (${ratio}%)`;
-      $("stat-frames").textContent = `${total}f / ${(totalDelayMs / 1000).toFixed(2)}s`;
+      $("stat-frames").textContent = foldedCount > 0
+        ? `${records.length}f (-${foldedCount} dup) / ${(totalDelayMs / 1000).toFixed(2)}s`
+        : `${records.length}f / ${(totalDelayMs / 1000).toFixed(2)}s`;
       $("asm-preview").textContent = asmSource;
       $("btn-dl-asm").disabled = false;
       $("btn-dl-bin").disabled = false;
@@ -1723,14 +2074,14 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
       return nasm.FS.readFile("/disk.img");
     }
 
-    async function compileAutoSized(mode, frameCount, framesBin, useNoScan) {
+    async function compileAutoSized(mode, frameCount, framesBin, useNoScan, useVsync) {
       const base = getNasmBase();
       if (!base) throw new Error("Enter a NASM-Wasm base URL.");
       const createNasm = await loadCreateNasm(base);
 
       let chosenSectors = null, chosenAsm = "", lastErr = null;
-      for (const s2 of [0, 1, 2]) {
-        const testAsm = generateBootAsm(mode, frameCount, framesBin.length, s2, useNoScan);
+      for (const s2 of [0, 1, 2, 3]) {
+        const testAsm = generateBootAsm(mode, frameCount, framesBin.length, s2, useNoScan, useVsync);
         try {
           await invokeNasm(createNasm, base, testAsm, new Uint8Array(0));
           chosenSectors = s2;
@@ -1741,7 +2092,7 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
           if (!/TIMES|negative/i.test(String(err))) throw err;
         }
       }
-      if (chosenSectors === null) throw lastErr || new Error("Bootloader code exceeded 2 extra sectors.");
+      if (chosenSectors === null) throw lastErr || new Error("Bootloader code exceeded 3 extra sectors.");
 
       if (state.encoded) state.encoded.asmSource = chosenAsm;
       $("asm-preview").textContent = chosenAsm;
@@ -1878,7 +2229,6 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
       $("btn-encode-only").disabled = disabled;
     }
 
-    // Uses already-encoded data if available; only encodes if missing
     async function compileAndBoot() {
       const jobId = ++state.jobSeq;
       setBuildButtonsDisabled(true);
@@ -1892,7 +2242,9 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
 
         setProgress(65, "Compiling boot.asm + frames.bin with NASM-Wasm...");
         log("Compiling already-encoded frames.bin with real NASM-Wasm...");
-        const { diskImg, extraSectors } = await compileAutoSized(enc.mode, enc.frameCount, enc.framesBin, enc.useNoScan);
+        const { diskImg, extraSectors } = await compileAutoSized(
+          enc.mode, enc.frameCount, enc.framesBin, enc.useNoScan, enc.useVsync
+        );
         if (jobId !== state.jobSeq) return;
 
         state.diskImg = diskImg;
@@ -1992,7 +2344,8 @@ times (TOTAL_SECTORS * 512) - ($ - $$) db 0
 
     for (const id of [
       "opt-mode", "opt-fit", "opt-crisp", "opt-dither", "opt-palmode",
-      "opt-pal-algo", "opt-max-colors", "opt-speed", "opt-fallback-ms", "opt-noscan"
+      "opt-pal-algo", "opt-max-colors", "opt-speed", "opt-fallback-ms",
+      "opt-delta-tol", "opt-noscan", "opt-vsync"
     ]) {
       $(id).addEventListener("change", () => {
         if (state.gifFramesRaw.length) runEncodeOnly();
