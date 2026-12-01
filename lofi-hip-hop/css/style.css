@@ -10,6 +10,58 @@ body {
     background-color: rgba(0, 0, 0, 0);
 }
 
+body {
+    transition: background-color 0.3s;
+}
+
+html.dark body {
+    background-color: #111827;
+}
+
+html.dark #coverLeft,
+html.dark #coverRight {
+    outline-color: white;
+}
+
+.hidden {
+    display: none;
+}
+
+#theme-toggle {
+    position: fixed;
+    top: 320px;
+    left: 55px;
+    width: 48px;
+    height: 48px;
+    padding: 10px;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: #6b7280;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+#theme-toggle:hover {
+    background-color: #e5e7eb;
+}
+
+html.dark #theme-toggle {
+    color: #9ca3af;
+}
+
+html.dark #theme-toggle:hover {
+    background-color: #374151;
+}
+
+#theme-toggle svg {
+    width: 24px;
+    height: 24px;
+}
+
 .button {
     position: fixed;
     background-color: #008CBA;

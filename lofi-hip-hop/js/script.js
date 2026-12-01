@@ -155,9 +155,23 @@ async function loadTags(blob) {
     });
 }
 
+function updateThemeIcons() {
+    const dark = document.documentElement.classList.contains('dark');
+    $('#theme-icon-light').toggleClass('hidden', !dark);
+    $('#theme-icon-dark').toggleClass('hidden', dark);
+}
+
+updateThemeIcons();
+
+$('#theme-toggle').on('click', () => {
+    const isDark = !document.documentElement.classList.contains('dark');
+    localStorage.theme = isDark ? 'dark' : 'light';
+    document.documentElement.classList.toggle('dark', isDark);
+    updateThemeIcons();
+});
+
 (async () => {
     $('#button')[0].onclick = shuffleMusic;
     playlist = await loadPlaylist();
     shuffleMusic();
 })();
-
