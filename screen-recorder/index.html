@@ -166,7 +166,7 @@
                 <div>
                     <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                         FPS
-                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Frames per second. 5–15 fps saves space for static content/slides; 30–60 fps gives smoother video motion.">(?)</span>
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Frames per second. 5-15 fps saves space for static content/slides; 30-60 fps gives smoother video motion.">(?)</span>
                     </label>
                     <select id="fps" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="5">5 fps</option>
@@ -239,7 +239,7 @@
                 <div>
                     <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                         Video Bitrate (kbps)
-                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Target video data rate in kilobits/sec when using VBR or CBR (e.g., 2500–6000 for 1080p). Also used as fallback if Quantizer isn't supported.">(?)</span>
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Target video data rate in kilobits/sec when using VBR or CBR (e.g., 2500-6000 for 1080p). Also used as fallback if Quantizer isn't supported.">(?)</span>
                     </label>
                     <input id="videoKbps" data-save data-lock-ready type="number" value="4500" min="200" max="50000" step="100" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                 </div>
@@ -247,7 +247,7 @@
                     <div class="flex justify-between text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                         <span class="flex items-center gap-1">
                             Quantizer / CRF
-                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Used when Rate Control is 'Quantizer / CRF-like'. Lower = sharper quality & larger file (18–24 high, 26 balanced, 35+ small/compressed).">(?)</span>
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Used when Rate Control is 'Quantizer / CRF-like'. Lower = sharper quality & larger file (18-24 high, 26 balanced, 35+ small/compressed).">(?)</span>
                         </span>
                         <span id="crfVal" class="font-mono text-blue-600 dark:text-blue-400">26</span>
                     </div>
@@ -283,7 +283,7 @@
                     <div>
                         <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                             Audio Bitrate (kbps)
-                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="AAC (MP4) or Opus (WebM) audio quality in kilobits/sec. 96–128 kbps is great for voice/calls; 192–320 kbps for music.">(?)</span>
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="AAC (MP4) or Opus (WebM) audio quality in kilobits/sec. 96-128 kbps is great for voice/calls; 192-320 kbps for music.">(?)</span>
                         </label>
                         <input id="audioKbps" data-save data-lock-ready type="number" value="128" min="32" max="320" step="16" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                     </div>
