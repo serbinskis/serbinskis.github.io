@@ -137,7 +137,7 @@
                         Video Codec
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="H.264 (AVC) has the widest player & GPU hardware support. VP9 and AV1 compress better for smaller files, but may use more CPU.">(?)</span>
                     </label>
-                    <select id="codec" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                    <select id="codec" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="avc">H.264 (AVC)</option>
                         <option value="vp9">VP9</option>
                         <option value="av1">AV1</option>
@@ -151,7 +151,7 @@
                         Resolution
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Output video pixel dimensions. 'Match Chosen Window' automatically uses the size of the window or screen you select.">(?)</span>
                     </label>
-                    <select id="resPreset" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                    <select id="resPreset" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="native">Match Chosen Window</option>
                         <option value="2560x1440">2560 × 1440 (2K)</option>
                         <option value="1920x1080" selected>1920 × 1080 (1080p)</option>
@@ -168,7 +168,7 @@
                         FPS
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Frames per second. 5–15 fps saves space for static content/slides; 30–60 fps gives smoother video motion.">(?)</span>
                     </label>
-                    <select id="fps" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                    <select id="fps" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="5">5 fps</option>
                         <option value="10">10 fps</option>
                         <option value="12">12 fps</option>
@@ -187,14 +187,14 @@
                         Width
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Custom output width in pixels (automatically rounded to an even number for video encoders).">(?)</span>
                     </label>
-                    <input id="customW" data-save data-lock-rec type="number" value="1920" step="2" min="160" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                    <input id="customW" data-save data-lock-ready type="number" value="1920" step="2" min="160" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                 </div>
                 <div>
                     <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                         Height
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Custom output height in pixels (automatically rounded to an even number for video encoders).">(?)</span>
                     </label>
-                    <input id="customH" data-save data-lock-rec type="number" value="1080" step="2" min="120" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                    <input id="customH" data-save data-lock-ready type="number" value="1080" step="2" min="120" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                 </div>
             </div>
 
@@ -216,7 +216,7 @@
                         Rate Control
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="VBR adjusts bitrate dynamically around your kbps target. CBR keeps bitrate fixed. Quantizer/CRF targets constant visual quality (uses the CRF slider).">(?)</span>
                     </label>
-                    <select id="rateMode" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                    <select id="rateMode" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="variable">VBR (kbps)</option>
                         <option value="constant">CBR (kbps)</option>
                         <option value="quantizer">Quantizer / CRF-like</option>
@@ -227,7 +227,7 @@
                         Encoder Mode
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Prefer Hardware uses your GPU (fast, low CPU). Prefer Software uses CPU (higher CPU usage, but supports Quantizer/CRF mode more reliably).">(?)</span>
                     </label>
-                    <select id="hwAccel" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                    <select id="hwAccel" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="no-preference">Auto</option>
                         <option value="prefer-hardware">Prefer Hardware</option>
                         <option value="prefer-software">Prefer Software</option>
@@ -241,7 +241,7 @@
                         Video Bitrate (kbps)
                         <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Target video data rate in kilobits/sec when using VBR or CBR (e.g., 2500–6000 for 1080p). Also used as fallback if Quantizer isn't supported.">(?)</span>
                     </label>
-                    <input id="videoKbps" data-save data-lock-rec type="number" value="4500" min="200" max="50000" step="100" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                    <input id="videoKbps" data-save data-lock-ready type="number" value="4500" min="200" max="50000" step="100" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                 </div>
                 <div class="bg-gray-50 dark:bg-gray-900 p-2.5 rounded-lg border border-gray-200 dark:border-gray-700">
                     <div class="flex justify-between text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
@@ -251,7 +251,7 @@
                         </span>
                         <span id="crfVal" class="font-mono text-blue-600 dark:text-blue-400">26</span>
                     </div>
-                    <input id="crf" data-save data-lock-rec type="range" min="10" max="51" value="26" class="disabled:opacity-50">
+                    <input id="crf" data-save data-lock-ready type="range" min="10" max="51" value="26" class="disabled:opacity-50 disabled:cursor-not-allowed">
                 </div>
             </div>
 
@@ -260,7 +260,7 @@
                     Keyframe Interval (s)
                     <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="How often (in seconds) a full independent frame is saved. Shorter = faster video scrubbing & better crash recovery; longer = slightly smaller files. 2s is ideal.">(?)</span>
                 </label>
-                <input id="keyInterval" data-save data-lock-rec type="number" value="2" min="1" max="10" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                <input id="keyInterval" data-save data-lock-ready type="number" value="2" min="1" max="10" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
             </div>
 
             <div class="border-t border-gray-200 dark:border-gray-700 pt-3 mt-1 flex flex-col gap-3">
@@ -285,7 +285,7 @@
                             Audio Bitrate (kbps)
                             <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="AAC (MP4) or Opus (WebM) audio quality in kilobits/sec. 96–128 kbps is great for voice/calls; 192–320 kbps for music.">(?)</span>
                         </label>
-                        <input id="audioKbps" data-save data-lock-rec type="number" value="128" min="32" max="320" step="16" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                        <input id="audioKbps" data-save data-lock-ready type="number" value="128" min="32" max="320" step="16" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                     </div>
                 </div>
 
@@ -717,9 +717,6 @@
             $('sysVolVal').textContent = Math.round($('sysVol').value * 100) + '%';
             $('micVolVal').textContent = Math.round($('micVol').value * 100) + '%';
             syncMuteUI();
-            if (appState === 'ready') {
-                applyPreviewResolution();
-            }
             if (appState !== 'recording') {
                 updateRealFpsDisplay(0, +$('fps').value, true);
             }
@@ -963,7 +960,7 @@
         }
 
         els.btnReset.onclick = () => {
-            if (appState === 'recording' || appState === 'paused') {
+            if (appState !== 'idle') {
                 return;
             }
             localStorage.removeItem(STORAGE_KEY);
@@ -1351,17 +1348,36 @@
         }
 
         function syncControlStates() {
+            const inIdle = appState === 'idle';
             const inReady = appState === 'ready';
             const inRec = appState === 'recording';
             const inPaused = appState === 'paused';
             const active = inRec || inPaused;
 
-            els.btnSetup.disabled = active || appState === 'stopping';
+            // Setup Recording <-> Cancel Recording button
+            els.btnSetup.classList.remove('bg-blue-600', 'hover:bg-blue-700', 'bg-red-600', 'hover:bg-red-700');
+            if (inIdle) {
+                els.btnSetup.textContent = 'Setup Recording';
+                els.btnSetup.title = 'Pick output file, screen/window, and microphone to open live preview';
+                els.btnSetup.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                els.btnSetup.disabled = false;
+            } else if (inReady) {
+                els.btnSetup.textContent = 'Cancel Recording';
+                els.btnSetup.title = 'Cancel preview, delete placeholder file, and unlock settings';
+                els.btnSetup.classList.add('bg-red-600', 'hover:bg-red-700');
+                els.btnSetup.disabled = false;
+            } else {
+                els.btnSetup.textContent = 'Cancel Recording';
+                els.btnSetup.title = 'Use Stop & Save to finish recording';
+                els.btnSetup.classList.add('bg-red-600', 'hover:bg-red-700');
+                els.btnSetup.disabled = true;
+            }
+
             els.btnStartPause.disabled = !(inReady || active);
             els.btnStop.disabled = !active;
             els.btnChangeWin.disabled = !(inReady || active);
             els.btnBlackout.disabled = !(inReady || active);
-            els.btnReset.disabled = active;
+            els.btnReset.disabled = !inIdle;
             syncPresetButtons();
 
             els.btnStartPause.classList.remove('bg-emerald-600', 'hover:bg-emerald-700', 'bg-amber-500', 'hover:bg-amber-600', 'text-gray-900', 'text-white');
@@ -1376,11 +1392,9 @@
                 els.btnStartPause.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
             }
 
+            // Lock all encoding & framing settings once preview/recording is set up
             document.querySelectorAll('[data-lock-ready]').forEach((el) => {
-                el.disabled = inReady || active;
-            });
-            document.querySelectorAll('[data-lock-rec]').forEach((el) => {
-                el.disabled = active;
+                el.disabled = !inIdle;
             });
 
             if (appState === 'idle') {
@@ -1499,12 +1513,7 @@
             if (appState === 'recording' || appState === 'paused') {
                 stopRecording();
             } else if (appState === 'ready') {
-                cleanupSession().then(() => {
-                    appState = 'idle';
-                    clearPreview();
-                    syncControlStates();
-                    showNotification('Screen sharing ended.', 'info');
-                });
+                cancelSetupRecording('Screen sharing ended. Pending file deleted.');
             }
         };
 
@@ -1550,18 +1559,58 @@
             };
         }
 
-        // --- 1. Setup Recording ---
+        async function cancelSetupRecording(customReason = '') {
+            if (appState !== 'ready') {
+                return;
+            }
+            appState = 'stopping';
+            syncControlStates();
+
+            clearPreview();
+            await cleanupSession();
+
+            const targetName = fileHandle?.name || '';
+            if (fileHandle) {
+                try {
+                    if (typeof fileHandle.remove === 'function') {
+                        await fileHandle.remove();
+                        showNotification(customReason || `Cancelled and deleted "${targetName}".`, 'info');
+                    } else {
+                        showNotification(`Cancelled setup. Please delete "${targetName}" manually if empty.`, 'info');
+                    }
+                } catch (err) {
+                    console.warn('Could not delete file:', err);
+                    showNotification(`Cancelled setup, but could not delete "${targetName}": ${err.message}`, 'error');
+                }
+            }
+
+            fileHandle = null;
+            pendingFileHandle = null;
+            isBlackout = false;
+            els.btnBlackout.textContent = 'Blackout Screen: OFF';
+            els.btnBlackout.className = 'sm:col-span-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-300 dark:border-gray-600 py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+            els.fileLabel.textContent = 'Output file will be chosen during Setup Recording.';
+            els.actualResText.textContent = '';
+            els.elapsedText.textContent = '00:00:00';
+            els.bytesText.textContent = '0.0 MB';
+            els.logNote.textContent = 'Setup cancelled and file removed. Adjust settings and click Setup Recording when ready.';
+
+            appState = 'idle';
+            syncControlStates();
+        }
+
+        // --- 1. Setup Recording / Cancel Recording ---
         els.btnSetup.onclick = async () => {
+            if (appState === 'ready') {
+                await cancelSetupRecording();
+                return;
+            }
+            if (appState !== 'idle') {
+                return;
+            }
             if (!('showSaveFilePicker' in window)) {
                 showNotification('Your browser does not support File System Access. Use Chrome, Edge, or Brave.', 'error');
                 return;
-            }
-
-            if (appState === 'ready') {
-                await cleanupSession();
-                appState = 'idle';
-                clearPreview();
-                syncControlStates();
             }
 
             const ext = $('container').value;
@@ -1582,6 +1631,11 @@
                     newScreenStream = await navigator.mediaDevices.getDisplayMedia(getDisplayCaptureOptions(fps));
                 } catch (err) {
                     if (err.name === 'AbortError') {
+                        try {
+                            if (typeof pendingFileHandle?.remove === 'function') {
+                                await pendingFileHandle.remove();
+                            }
+                        } catch {}
                         pendingFileHandle = null;
                         els.fileLabel.textContent = 'Output file will be chosen during Setup Recording.';
                         return;
@@ -1616,7 +1670,7 @@
                 els.bytesText.textContent = '0.0 MB';
                 startPreviewLoop();
                 syncControlStates();
-                els.logNote.textContent = 'Preview active. Check your audio meters, adjust settings if needed, then click Start.';
+                els.logNote.textContent = 'Preview active (settings locked). Click Start to begin recording, or Cancel Recording to change settings.';
             } catch (err) {
                 if (err.name !== 'AbortError') {
                     console.error(err);
@@ -1867,9 +1921,12 @@
 
             clearPreview();
             await cleanupSession();
+            fileHandle = null;
+            pendingFileHandle = null;
             isBlackout = false;
             els.btnBlackout.textContent = 'Blackout Screen: OFF';
             els.btnBlackout.className = 'sm:col-span-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-300 dark:border-gray-600 py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+            els.fileLabel.textContent = 'Output file will be chosen during Setup Recording.';
             appState = 'idle';
             syncControlStates();
             els.statusText.textContent = 'Saved!';
