@@ -1,0 +1,1921 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Screen Recorder</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='20' height='14' rx='2' ry='2'/%3E%3Cline x1='8' y1='21' x2='16' y2='21'/%3E%3Cline x1='12' y1='17' x2='12' y2='21'/%3E%3Ccircle cx='12' cy='10' r='3' fill='%23ef4444' stroke='none'/%3E%3C/svg%3E">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/home/js/navigation.js"></script>
+    <script>
+        tailwind.config = { darkMode: 'class' };
+        let isDarkMode = localStorage.theme === 'light' ? false : true;
+        localStorage.theme = isDarkMode ? 'dark' : 'light';
+        document.documentElement.classList.toggle('dark', isDarkMode);
+    </script>
+
+    <style>
+        .dark ::-webkit-scrollbar { width: 10px; }
+        .dark ::-webkit-scrollbar-track { background: #1f2937; border-radius: 5px; }
+        .dark ::-webkit-scrollbar-thumb {
+            background-color: #4b5563;
+            border-radius: 5px;
+            border: 2px solid #1f2937;
+        }
+        .dark ::-webkit-scrollbar-thumb:hover { background-color: #6b7280; }
+
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .toast { animation: slideDown 0.3s ease-out forwards; pointer-events: auto; }
+
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+        input[type=number] { appearance: textfield; }
+
+        input[type=range] { appearance: none; background: transparent; width: 100%; }
+        input[type=range]:focus { outline: none; }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 6px; cursor: pointer; background: #cbd5e1; border-radius: 9999px;
+        }
+        .dark input[type=range]::-webkit-slider-runnable-track { background: #475569; }
+        input[type=range]::-webkit-slider-thumb {
+            height: 16px; width: 16px; border-radius: 9999px; background: #2563eb;
+            cursor: pointer; appearance: none; margin-top: -5px; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        .dark input[type=range]::-webkit-slider-thumb { background: #3b82f6; }
+
+        #screenVideo {
+            position: fixed; bottom: 0; right: 0; width: 2px; height: 2px;
+            opacity: 0.001; pointer-events: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 transition-colors duration-300 font-sans flex flex-col min-h-[100dvh] text-gray-800 dark:text-gray-200">
+    <!-- Hidden video keeps Chromium decoder active at all times -->
+    <video id="screenVideo" muted playsinline></video>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-[100] flex flex-col gap-2 w-full max-w-md px-4 pointer-events-none"></div>
+
+    <header class="select-none flex-shrink-0 bg-white dark:bg-gray-800 shadow-sm transition-colors duration-300">
+        <div class="container mx-auto max-w-5xl px-4 py-3 flex justify-between items-center">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+                    <line x1="8" y1="21" x2="16" y2="21" />
+                    <line x1="12" y1="17" x2="12" y2="21" />
+                    <circle cx="12" cy="10" r="3" fill="#ef4444" stroke="none" />
+                </svg>
+                Screen Recorder
+            </h1>
+            <div class="flex items-center gap-2">
+                <button id="theme-toggle" class="p-2 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors" title="Toggle Theme">
+                    <svg id="theme-icon-light" class="h-6 w-6 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
+                    <svg id="theme-icon-dark" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto max-w-5xl p-4 flex-grow grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- LEFT: PRESETS, SETTINGS & AUDIO MIXER -->
+        <div id="settings-card" class="lg:col-span-5 select-none bg-white dark:bg-gray-800 p-4 rounded-lg shadow-md transition-colors duration-300 flex flex-col gap-3">
+            <!-- Presets Box -->
+            <div class="bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700 flex flex-col gap-2">
+                <div class="flex justify-between items-center">
+                    <label class="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                        Presets
+                        <span class="cursor-help text-[10px] font-normal normal-case text-gray-400 hover:text-blue-500 transition-colors" title="Save, load, rename, or delete named combinations of video, audio, and mixer settings. An asterisk (*) means you modified settings since loading the preset.">(?)</span>
+                    </label>
+                    <button id="btnResetSettings" class="px-2 py-0.5 text-[11px] font-medium bg-white dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Restore all settings to defaults (keeps your saved presets)">
+                        Reset Defaults
+                    </button>
+                </div>
+                <select id="presetSelect" class="w-full text-sm bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                    <option value="">— No Preset Selected —</option>
+                </select>
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button id="btnPresetSave" type="button" class="px-2 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Update the selected preset (or create one if none selected)">
+                        Save
+                    </button>
+                    <button id="btnPresetSaveAs" type="button" class="px-2 py-1.5 text-xs font-medium bg-white dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Save current settings as a new named preset">
+                        Save As
+                    </button>
+                    <button id="btnPresetRename" type="button" disabled class="px-2 py-1.5 text-xs font-medium bg-white dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Rename the currently selected preset">
+                        Rename
+                    </button>
+                    <button id="btnPresetDelete" type="button" disabled class="px-2 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 bg-white dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/30 border border-gray-300 dark:border-gray-600 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Delete the currently selected preset">
+                        Delete
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-center border-b border-gray-200 dark:border-gray-700 pb-2">
+                <h2 class="text-sm font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">Encoding &amp; Framing</h2>
+            </div>
+
+            <div id="fileLabel" class="text-xs text-gray-500 dark:text-gray-400 truncate bg-gray-50 dark:bg-gray-900 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+                Output file will be chosen during Setup Recording.
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Container
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="MP4 (Fragmented) writes incrementally so multi-hour recordings stay recoverable if the browser crashes. WebM pairs VP9/AV1 with Opus audio.">(?)</span>
+                    </label>
+                    <select id="container" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="mp4">MP4 (Fragmented)</option>
+                        <option value="webm">WebM</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Video Codec
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="H.264 (AVC) has the widest player & GPU hardware support. VP9 and AV1 compress better for smaller files, but may use more CPU.">(?)</span>
+                    </label>
+                    <select id="codec" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="avc">H.264 (AVC)</option>
+                        <option value="vp9">VP9</option>
+                        <option value="av1">AV1</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Resolution
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Output video pixel dimensions. 'Match Chosen Window' automatically uses the size of the window or screen you select.">(?)</span>
+                    </label>
+                    <select id="resPreset" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="native">Match Chosen Window</option>
+                        <option value="2560x1440">2560 × 1440 (2K)</option>
+                        <option value="1920x1080" selected>1920 × 1080 (1080p)</option>
+                        <option value="1280x720">1280 × 720 (720p)</option>
+                        <option value="854x480">854 × 480 (480p)</option>
+                        <option value="640x360">640 × 360 (360p)</option>
+                        <option value="426x240">426 × 240 (240p)</option>
+                        <option value="256x144">256 × 144 (144p)</option>
+                        <option value="custom">Custom</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        FPS
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Frames per second. 5–15 fps saves space for static content/slides; 30–60 fps gives smoother video motion.">(?)</span>
+                    </label>
+                    <select id="fps" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="5">5 fps</option>
+                        <option value="10">10 fps</option>
+                        <option value="12">12 fps</option>
+                        <option value="15">15 fps</option>
+                        <option value="24">24 fps</option>
+                        <option value="30" selected>30 fps</option>
+                        <option value="45">45 fps</option>
+                        <option value="60">60 fps</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="customResRow" class="hidden grid grid-cols-2 gap-3">
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Width
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Custom output width in pixels (automatically rounded to an even number for video encoders).">(?)</span>
+                    </label>
+                    <input id="customW" data-save data-lock-rec type="number" value="1920" step="2" min="160" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                </div>
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Height
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Custom output height in pixels (automatically rounded to an even number for video encoders).">(?)</span>
+                    </label>
+                    <input id="customH" data-save data-lock-rec type="number" value="1080" step="2" min="120" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                </div>
+            </div>
+
+            <div>
+                <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                    Window Scaling / Fit Mode (Live)
+                    <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Controls how the captured window fits into the output resolution (works live if you switch windows): Fit keeps aspect ratio with black bars, Stretch fills the frame, Crop fills while keeping aspect ratio.">(?)</span>
+                </label>
+                <select id="scaleMode" data-save class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none">
+                    <option value="contain">Fit (Keep Aspect Ratio)</option>
+                    <option value="stretch">Stretch to Fill Resolution</option>
+                    <option value="cover">Crop to Fill (Keep Aspect Ratio)</option>
+                </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Rate Control
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="VBR adjusts bitrate dynamically around your kbps target. CBR keeps bitrate fixed. Quantizer/CRF targets constant visual quality (uses the CRF slider).">(?)</span>
+                    </label>
+                    <select id="rateMode" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="variable">VBR (kbps)</option>
+                        <option value="constant">CBR (kbps)</option>
+                        <option value="quantizer">Quantizer / CRF-like</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Encoder Mode
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Prefer Hardware uses your GPU (fast, low CPU). Prefer Software uses CPU (higher CPU usage, but supports Quantizer/CRF mode more reliably).">(?)</span>
+                    </label>
+                    <select id="hwAccel" data-save data-lock-rec class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="no-preference">Auto</option>
+                        <option value="prefer-hardware">Prefer Hardware</option>
+                        <option value="prefer-software">Prefer Software</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 items-end">
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Video Bitrate (kbps)
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Target video data rate in kilobits/sec when using VBR or CBR (e.g., 2500–6000 for 1080p). Also used as fallback if Quantizer isn't supported.">(?)</span>
+                    </label>
+                    <input id="videoKbps" data-save data-lock-rec type="number" value="4500" min="200" max="50000" step="100" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                </div>
+                <div class="bg-gray-50 dark:bg-gray-900 p-2.5 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <div class="flex justify-between text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                        <span class="flex items-center gap-1">
+                            Quantizer / CRF
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Used when Rate Control is 'Quantizer / CRF-like'. Lower = sharper quality & larger file (18–24 high, 26 balanced, 35+ small/compressed).">(?)</span>
+                        </span>
+                        <span id="crfVal" class="font-mono text-blue-600 dark:text-blue-400">26</span>
+                    </div>
+                    <input id="crf" data-save data-lock-rec type="range" min="10" max="51" value="26" class="disabled:opacity-50">
+                </div>
+            </div>
+
+            <div>
+                <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                    Keyframe Interval (s)
+                    <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="How often (in seconds) a full independent frame is saved. Shorter = faster video scrubbing & better crash recovery; longer = slightly smaller files. 2s is ideal.">(?)</span>
+                </label>
+                <input id="keyInterval" data-save data-lock-rec type="number" value="2" min="1" max="10" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+            </div>
+
+            <div class="border-t border-gray-200 dark:border-gray-700 pt-3 mt-1 flex flex-col gap-3">
+                <h2 class="text-sm font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">Live Audio Mixer</h2>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                            Sample Rate (Hz)
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Audio sampling rate in Hz. 'Default' uses your OS/device rate (usually 48000 Hz). 44100 Hz and 48000 Hz are standard; WebM (Opus) works best at 48000 or 24000 Hz.">(?)</span>
+                        </label>
+                        <select id="sampleRate" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                            <option value="default">Default</option>
+                            <option value="22050">22050 Hz</option>
+                            <option value="24000">24000 Hz</option>
+                            <option value="44100">44100 Hz</option>
+                            <option value="48000">48000 Hz</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                            Audio Bitrate (kbps)
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="AAC (MP4) or Opus (WebM) audio quality in kilobits/sec. 96–128 kbps is great for voice/calls; 192–320 kbps for music.">(?)</span>
+                        </label>
+                        <input id="audioKbps" data-save data-lock-rec type="number" value="128" min="32" max="320" step="16" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
+                        Microphone (Live Switchable)
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Choose which microphone to record or disable it. You can switch microphones live during preview or active recording.">(?)</span>
+                    </label>
+                    <div class="flex gap-2">
+                        <select id="micSelect" data-save class="flex-1 text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none">
+                            <option value="default">Default Microphone</option>
+                            <option value="none">None (Disabled)</option>
+                        </select>
+                        <button id="btnRefreshMics" type="button" class="px-3 py-2 text-xs font-medium bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-300 dark:border-gray-600 rounded-lg transition-colors" title="Refresh microphone list">
+                            ↻
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700 flex flex-col gap-2">
+                    <div class="flex justify-between text-xs font-medium text-gray-600 dark:text-gray-400">
+                        <span class="flex items-center gap-1">
+                            System / Tab Audio Volume
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Adjusts desktop/tab audio loudness (0% = muted, 100% = normal, 200% = boosted). Make sure 'Also share audio' is checked in the screen picker.">(?)</span>
+                        </span>
+                        <span id="sysVolVal" class="font-mono text-blue-600 dark:text-blue-400">100%</span>
+                    </div>
+                    <input id="sysVol" data-save type="range" min="0" max="2" step="0.01" value="1">
+                    <div class="w-full h-2 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden border border-gray-300/60 dark:border-gray-700" title="Live system audio level (post-volume)">
+                        <div id="sysMeterBar" class="w-full h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-red-500" style="clip-path: inset(0 100% 0 0);"></div>
+                    </div>
+                </div>
+
+                <div class="bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700 flex flex-col gap-2">
+                    <div class="flex justify-between text-xs font-medium text-gray-600 dark:text-gray-400">
+                        <span class="flex items-center gap-1">
+                            Microphone Volume
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Adjusts microphone loudness (0% = muted, 100% = normal, 200% = boosted).">(?)</span>
+                        </span>
+                        <span id="micVolVal" class="font-mono text-blue-600 dark:text-blue-400">100%</span>
+                    </div>
+                    <input id="micVol" data-save type="range" min="0" max="2" step="0.01" value="1">
+                    <div class="w-full h-2 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden border border-gray-300/60 dark:border-gray-700" title="Live microphone level (post-volume)">
+                        <div id="micMeterBar" class="w-full h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-red-500" style="clip-path: inset(0 100% 0 0);"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT: LIVE PREVIEW & CONTROLS -->
+        <div class="lg:col-span-7 bg-white dark:bg-gray-800 p-4 rounded-lg shadow-md transition-colors duration-300 flex flex-col gap-3">
+            <div class="flex justify-between items-center border-b border-gray-200 dark:border-gray-700 pb-2">
+                <h2 class="text-sm font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">Live Preview &amp; Controls</h2>
+                <span id="actualResText" class="text-xs font-mono text-gray-500 dark:text-gray-400"></span>
+            </div>
+
+            <div class="relative w-full bg-black rounded-lg border border-gray-300 dark:border-gray-700 aspect-video overflow-hidden">
+                <canvas id="previewCanvas" width="1280" height="720" class="w-full h-full object-contain block"></canvas>
+                <div id="previewBadge" class="hidden absolute top-3 left-3 px-2.5 py-1 rounded text-xs font-bold tracking-wider bg-black/80 border border-gray-700 pointer-events-none"></div>
+            </div>
+
+            <!-- Audio Indicators + Quick Mute Under Video Preview -->
+            <div class="select-none grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="flex items-center gap-2.5 px-3 py-2 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <button id="btnMuteSys" type="button" class="flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors" title="Quick mute/unmute system & tab audio">
+                        <svg id="sysIconOn" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+                        </svg>
+                        <svg id="sysIconOff" class="w-3.5 h-3.5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6" />
+                        </svg>
+                        <span>System</span>
+                    </button>
+                    <div class="flex-1 h-2.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden border border-gray-300/60 dark:border-gray-700" title="Live system audio level">
+                        <div id="sysMeterBarPreview" class="w-full h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-red-500" style="clip-path: inset(0 100% 0 0);"></div>
+                    </div>
+                    <span id="sysMuteBadge" class="text-[11px] font-mono text-gray-500 dark:text-gray-400 w-10 text-right">100%</span>
+                </div>
+
+                <div class="flex items-center gap-2.5 px-3 py-2 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <button id="btnMuteMic" type="button" class="flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors" title="Quick mute/unmute microphone">
+                        <svg id="micIconOn" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                        </svg>
+                        <svg id="micIconOff" class="w-3.5 h-3.5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M1 1l22 22M9 9v3a3 3 0 005.12 2.12M15 9.34V4a3 3 0 00-5.94-.6" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16.95A7 7 0 015 12v-2m14 0v2a7 7 0 01-.11 1.23M12 19v4M8 23h8" />
+                        </svg>
+                        <span>Mic</span>
+                    </button>
+                    <div class="flex-1 h-2.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden border border-gray-300/60 dark:border-gray-700" title="Live microphone level">
+                        <div id="micMeterBarPreview" class="w-full h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-red-500" style="clip-path: inset(0 100% 0 0);"></div>
+                    </div>
+                    <span id="micMuteBadge" class="text-[11px] font-mono text-gray-500 dark:text-gray-400 w-10 text-right">100%</span>
+                </div>
+            </div>
+
+            <!-- Status Bar -->
+            <div class="flex flex-wrap gap-3 items-center justify-between px-3 py-2.5 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700 text-sm">
+                <div class="flex items-center gap-2 font-medium">
+                    <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block"></span>
+                    <span id="statusText">Idle</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-4 font-mono text-xs sm:text-sm">
+                    <span title="Actual encoded frames per second vs target FPS">FPS: <strong id="realFpsText" class="text-gray-500 dark:text-gray-400">--/30</strong></span>
+                    <span>Time: <strong id="elapsedText">00:00:00</strong></span>
+                    <span>Written: <strong id="bytesText">0.0 MB</strong></span>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="select-none grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <button id="btnSetup" class="bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Pick output file, screen/window, and microphone to open live preview">
+                    Setup Recording
+                </button>
+                <button id="btnStartPause" disabled class="bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Start, pause, or continue recording">
+                    Start
+                </button>
+                <button id="btnStop" disabled class="bg-red-600 hover:bg-red-700 text-white py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Stop recording and finalize the output file">
+                    Stop &amp; Save
+                </button>
+                <button id="btnChangeWin" disabled class="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-300 dark:border-gray-600 py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Switch to a different screen, window, or browser tab">
+                    Change Window
+                </button>
+                <button id="btnBlackout" disabled class="sm:col-span-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-300 dark:border-gray-600 py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Temporarily hide the screen with solid black in both preview and recording">
+                    Blackout Screen: OFF
+                </button>
+            </div>
+
+            <p id="logNote" class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                Click <strong>Setup Recording</strong> to choose a save file and window for live preview, then click <strong>Start</strong> when ready.
+                For system sound, pick <strong>Entire Screen</strong> or a <strong>Browser Tab</strong> and tick <em>Also share audio</em>.
+            </p>
+        </div>
+    </main>
+
+    <!-- Preset Name / Rename Modal -->
+    <div id="presetModal" class="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 opacity-0 pointer-events-none transition-opacity duration-200 backdrop-blur-sm">
+        <div id="presetModalContent" class="bg-white dark:bg-gray-800 rounded-lg p-5 max-w-sm w-full shadow-xl border border-gray-200 dark:border-gray-700 transform scale-95 transition-transform duration-200">
+            <h3 id="presetModalTitle" class="text-base font-bold mb-1">Save Preset</h3>
+            <p id="presetModalSubtitle" class="text-xs text-gray-500 dark:text-gray-400 mb-3">Enter a name for this settings preset.</p>
+            <input type="text" id="presetNameInput" maxlength="50" placeholder="e.g. 1080p60 Gaming" class="w-full text-sm bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-lg p-2 mb-4 focus:ring-2 focus:ring-blue-500 outline-none">
+            <div class="flex justify-end gap-2">
+                <button id="btnCancelPresetModal" type="button" class="px-3.5 py-1.5 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors">Cancel</button>
+                <button id="btnConfirmPresetModal" type="button" class="px-3.5 py-1.5 text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 rounded-lg transition-colors">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import {
+            Output, StreamTarget, Mp4OutputFormat, WebMOutputFormat,
+            CanvasSource, AudioSampleSource, AudioSample, Quality,
+            canEncodeVideo, canEncodeAudio, getFirstEncodableAudioCodec
+        } from 'https://cdn.jsdelivr.net/npm/mediabunny/+esm';
+
+        const $ = (id) => {
+            return document.getElementById(id);
+        };
+        const STORAGE_KEY = 'screen_recorder_settings_v3';
+        const PRESETS_KEY = 'screen_recorder_presets_v1';
+
+        const els = {
+            themeToggle: $('theme-toggle'),
+            lightIcon: $('theme-icon-light'),
+            darkIcon: $('theme-icon-dark'),
+            screenVideo: $('screenVideo'),
+            previewCanvas: $('previewCanvas'),
+            previewBadge: $('previewBadge'),
+            btnSetup: $('btnSetup'),
+            btnStartPause: $('btnStartPause'),
+            btnStop: $('btnStop'),
+            btnChangeWin: $('btnChangeWin'),
+            btnBlackout: $('btnBlackout'),
+            btnReset: $('btnResetSettings'),
+            btnRefreshMics: $('btnRefreshMics'),
+            micSelect: $('micSelect'),
+            presetSelect: $('presetSelect'),
+            btnPresetSave: $('btnPresetSave'),
+            btnPresetSaveAs: $('btnPresetSaveAs'),
+            btnPresetRename: $('btnPresetRename'),
+            btnPresetDelete: $('btnPresetDelete'),
+            presetModal: $('presetModal'),
+            presetModalContent: $('presetModalContent'),
+            presetModalTitle: $('presetModalTitle'),
+            presetModalSubtitle: $('presetModalSubtitle'),
+            presetNameInput: $('presetNameInput'),
+            btnCancelPresetModal: $('btnCancelPresetModal'),
+            btnConfirmPresetModal: $('btnConfirmPresetModal'),
+            sysMeterBar: $('sysMeterBar'),
+            micMeterBar: $('micMeterBar'),
+            sysMeterBarPreview: $('sysMeterBarPreview'),
+            micMeterBarPreview: $('micMeterBarPreview'),
+            btnMuteSys: $('btnMuteSys'),
+            btnMuteMic: $('btnMuteMic'),
+            sysIconOn: $('sysIconOn'),
+            sysIconOff: $('sysIconOff'),
+            micIconOn: $('micIconOn'),
+            micIconOff: $('micIconOff'),
+            sysMuteBadge: $('sysMuteBadge'),
+            micMuteBadge: $('micMuteBadge'),
+            statusDot: $('statusDot'),
+            statusText: $('statusText'),
+            realFpsText: $('realFpsText'),
+            elapsedText: $('elapsedText'),
+            bytesText: $('bytesText'),
+            actualResText: $('actualResText'),
+            fileLabel: $('fileLabel'),
+            logNote: $('logNote')
+        };
+
+        const encodeCanvas = document.createElement('canvas');
+        const encodeCtx = encodeCanvas.getContext('2d', { alpha: false });
+        const previewCtx = els.previewCanvas.getContext('2d', { alpha: false });
+
+        // App state: 'idle' | 'ready' | 'recording' | 'paused' | 'stopping'
+        let appState = 'idle';
+        let isBlackout = false;
+        let isSysMuted = false;
+        let isMicMuted = false;
+
+        let presets = [];
+        let activePresetId = '';
+        let presetModalMode = 'saveAs';
+
+        let fileHandle = null;
+        let pendingFileHandle = null;
+        let writableStream = null;
+        let output = null;
+        let videoSource = null;
+        let audioSource = null;
+
+        let screenStream = null;
+        let currentVideoTrack = null;
+        let micStream = null;
+        let audioCtx = null;
+        let mixBus = null;
+        let workletNode = null;
+        let monitorMute = null;
+        let sysSrcNode = null;
+        let micSrcNode = null;
+        let sysGain = null;
+        let micGain = null;
+        let sysAnalyser = null;
+        let micAnalyser = null;
+        let sysMeterBuf = null;
+        let micMeterBuf = null;
+        let sysLevelSmooth = 0;
+        let micLevelSmooth = 0;
+
+        let worker = null;
+        let fpsWatchdogId = null;
+        let wakeLock = null;
+        let previewRafId = null;
+
+        let recordStartMs = 0;
+        let pauseStartMs = 0;
+        let totalPausedMs = 0;
+        let lastVideoTs = -0.001;
+        let audioTsSec = 0;
+        let audioWriteQueue = Promise.resolve();
+        let audioErrorNotified = false;
+        let bytesEncoded = 0;
+        let videoBusy = false;
+
+        let fpsTimestamps = [];
+        let lastFpsUiUpdateMs = 0;
+        let lastFrameEncodedMs = 0;
+
+        // --- Theme Toggle ---
+        function applyTheme(isDark) {
+            document.documentElement.classList.toggle('dark', isDark);
+            els.lightIcon.classList.toggle('hidden', isDark);
+            els.darkIcon.classList.toggle('hidden', !isDark);
+            localStorage.theme = isDark ? 'dark' : 'light';
+        }
+        applyTheme(localStorage.theme !== 'light');
+        els.themeToggle.addEventListener('click', () => {
+            applyTheme(localStorage.theme === 'light');
+        });
+
+        // --- Toast Notifications ---
+        function showNotification(msg, type = 'error') {
+            const container = $('toast-container');
+            const toast = document.createElement('div');
+            const isError = type === 'error';
+            const isInfo = type === 'info';
+            const style = isError
+                ? 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/80 dark:text-red-200 dark:border-red-800'
+                : isInfo
+                    ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/80 dark:text-blue-200 dark:border-blue-800'
+                    : 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/80 dark:text-green-200 dark:border-green-800';
+            toast.className = `toast px-4 py-3 rounded-lg shadow-lg text-sm font-medium border flex justify-between items-center ${style}`;
+            toast.innerHTML = `<span></span><button class="ml-4 opacity-70 hover:opacity-100 text-lg leading-none">&times;</button>`;
+            toast.querySelector('span').textContent = msg;
+            toast.querySelector('button').onclick = () => {
+                toast.remove();
+            };
+            container.appendChild(toast);
+            setTimeout(() => {
+                if (toast.parentElement) {
+                    toast.remove();
+                }
+            }, 4500);
+        }
+
+        // --- Mute & Audio Gain Sync ---
+        function applyAudioGains() {
+            const sysTarget = isSysMuted ? 0 : +$('sysVol').value;
+            const micTarget = isMicMuted ? 0 : +$('micVol').value;
+            if (sysGain && audioCtx) {
+                sysGain.gain.setTargetAtTime(sysTarget, audioCtx.currentTime, 0.02);
+            }
+            if (micGain && audioCtx) {
+                micGain.gain.setTargetAtTime(micTarget, audioCtx.currentTime, 0.02);
+            }
+        }
+
+        function syncMuteUI() {
+            const sysPct = Math.round($('sysVol').value * 100) + '%';
+            const micPct = Math.round($('micVol').value * 100) + '%';
+
+            els.sysIconOn.classList.toggle('hidden', isSysMuted);
+            els.sysIconOff.classList.toggle('hidden', !isSysMuted);
+            els.btnMuteSys.classList.toggle('bg-red-600', isSysMuted);
+            els.btnMuteSys.classList.toggle('hover:bg-red-700', isSysMuted);
+            els.btnMuteSys.classList.toggle('text-white', isSysMuted);
+            els.btnMuteSys.classList.toggle('bg-gray-200', !isSysMuted);
+            els.btnMuteSys.classList.toggle('dark:bg-gray-700', !isSysMuted);
+            els.btnMuteSys.classList.toggle('hover:bg-gray-300', !isSysMuted);
+            els.btnMuteSys.classList.toggle('dark:hover:bg-gray-600', !isSysMuted);
+            els.sysMuteBadge.textContent = isSysMuted ? 'MUTE' : sysPct;
+            els.sysMuteBadge.className = isSysMuted
+                ? 'text-[11px] font-mono font-bold text-red-500 w-10 text-right'
+                : 'text-[11px] font-mono text-gray-500 dark:text-gray-400 w-10 text-right';
+
+            els.micIconOn.classList.toggle('hidden', isMicMuted);
+            els.micIconOff.classList.toggle('hidden', !isMicMuted);
+            els.btnMuteMic.classList.toggle('bg-red-600', isMicMuted);
+            els.btnMuteMic.classList.toggle('hover:bg-red-700', isMicMuted);
+            els.btnMuteMic.classList.toggle('text-white', isMicMuted);
+            els.btnMuteMic.classList.toggle('bg-gray-200', !isMicMuted);
+            els.btnMuteMic.classList.toggle('dark:bg-gray-700', !isMicMuted);
+            els.btnMuteMic.classList.toggle('hover:bg-gray-300', !isMicMuted);
+            els.btnMuteMic.classList.toggle('dark:hover:bg-gray-600', !isMicMuted);
+            els.micMuteBadge.textContent = isMicMuted ? 'MUTE' : micPct;
+            els.micMuteBadge.className = isMicMuted
+                ? 'text-[11px] font-mono font-bold text-red-500 w-10 text-right'
+                : 'text-[11px] font-mono text-gray-500 dark:text-gray-400 w-10 text-right';
+
+            applyAudioGains();
+        }
+
+        els.btnMuteSys.onclick = () => {
+            isSysMuted = !isSysMuted;
+            syncMuteUI();
+            saveSettings();
+        };
+
+        els.btnMuteMic.onclick = () => {
+            isMicMuted = !isMicMuted;
+            syncMuteUI();
+            saveSettings();
+        };
+
+        // --- Settings & Presets Persistence ---
+        const saveEls = Array.from(document.querySelectorAll('[data-save]'));
+        const defaultSettings = Object.fromEntries(
+            saveEls.map((el) => {
+                return [el.id, el.type === 'checkbox' ? el.checked : el.value];
+            })
+        );
+        let preferredMicId = 'default';
+
+        function captureCurrentSettings() {
+            const data = {};
+            for (const el of saveEls) {
+                data[el.id] = el.type === 'checkbox' ? el.checked : el.value;
+            }
+            preferredMicId = els.micSelect.value || preferredMicId;
+            data.micSelect = preferredMicId;
+            data.isSysMuted = isSysMuted;
+            data.isMicMuted = isMicMuted;
+            return data;
+        }
+
+        function settingsMatch(a, b) {
+            if (!a || !b) {
+                return false;
+            }
+            const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+            for (const k of keys) {
+                if (a[k] !== b[k]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        function applySettingsObject(saved) {
+            if (saved.micSelect) {
+                preferredMicId = saved.micSelect;
+            }
+            if (typeof saved.isSysMuted === 'boolean') {
+                isSysMuted = saved.isSysMuted;
+            }
+            if (typeof saved.isMicMuted === 'boolean') {
+                isMicMuted = saved.isMicMuted;
+            }
+            for (const el of saveEls) {
+                if (!(el.id in saved)) {
+                    continue;
+                }
+                if (el.type === 'checkbox') {
+                    el.checked = Boolean(saved[el.id]);
+                } else if (el.tagName !== 'SELECT' || [...el.options].some((o) => { return o.value === saved[el.id]; })) {
+                    el.value = saved[el.id];
+                }
+            }
+            syncDependentUI();
+        }
+
+        function syncDependentUI() {
+            $('customResRow').classList.toggle('hidden', $('resPreset').value !== 'custom');
+            $('crfVal').textContent = $('crf').value;
+            $('sysVolVal').textContent = Math.round($('sysVol').value * 100) + '%';
+            $('micVolVal').textContent = Math.round($('micVol').value * 100) + '%';
+            syncMuteUI();
+            if (appState === 'ready') {
+                applyPreviewResolution();
+            }
+            if (appState !== 'recording') {
+                updateRealFpsDisplay(0, +$('fps').value, true);
+            }
+            renderPresetOptions();
+        }
+
+        function saveSettings() {
+            const data = captureCurrentSettings();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        }
+
+        function loadSettings() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) {
+                    syncDependentUI();
+                    return;
+                }
+                const saved = JSON.parse(raw);
+                applySettingsObject(saved);
+            } catch {
+                syncDependentUI();
+            }
+        }
+
+        // --- Presets Manager ---
+        function savePresetsStore() {
+            localStorage.setItem(PRESETS_KEY, JSON.stringify({
+                activePresetId: activePresetId,
+                presets: presets
+            }));
+        }
+
+        function loadPresetsStore() {
+            try {
+                const raw = localStorage.getItem(PRESETS_KEY);
+                if (!raw) {
+                    presets = [];
+                    activePresetId = '';
+                    renderPresetOptions();
+                    return;
+                }
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed.presets)) {
+                    presets = parsed.presets;
+                }
+                if (typeof parsed.activePresetId === 'string' && presets.some((p) => { return p.id === parsed.activePresetId; })) {
+                    activePresetId = parsed.activePresetId;
+                } else {
+                    activePresetId = '';
+                }
+            } catch {
+                presets = [];
+                activePresetId = '';
+            }
+            renderPresetOptions();
+        }
+
+        function renderPresetOptions() {
+            if (!els.presetSelect) {
+                return;
+            }
+            const current = captureCurrentSettings();
+            els.presetSelect.innerHTML = '';
+            els.presetSelect.add(new Option('— No Preset Selected —', ''));
+
+            for (const p of presets) {
+                const isModified = p.id === activePresetId && !settingsMatch(p.settings, current);
+                const label = isModified ? `${p.name} *` : p.name;
+                els.presetSelect.add(new Option(label, p.id));
+            }
+
+            if (activePresetId && presets.some((p) => { return p.id === activePresetId; })) {
+                els.presetSelect.value = activePresetId;
+            } else {
+                els.presetSelect.value = '';
+            }
+            syncPresetButtons();
+        }
+
+        function syncPresetButtons() {
+            const hasActive = Boolean(activePresetId && presets.some((p) => { return p.id === activePresetId; }));
+            const locked = appState !== 'idle';
+            els.presetSelect.disabled = locked;
+            els.btnPresetRename.disabled = !hasActive;
+            els.btnPresetDelete.disabled = !hasActive || locked;
+        }
+
+        function openPresetModal(mode) {
+            presetModalMode = mode;
+            const activePreset = presets.find((p) => { return p.id === activePresetId; });
+            if (mode === 'rename' && activePreset) {
+                els.presetModalTitle.textContent = 'Rename Preset';
+                els.presetModalSubtitle.textContent = `Enter a new name for "${activePreset.name}".`;
+                els.presetNameInput.value = activePreset.name;
+                els.btnConfirmPresetModal.textContent = 'Rename';
+            } else {
+                els.presetModalTitle.textContent = 'Save New Preset';
+                els.presetModalSubtitle.textContent = 'Enter a name for this settings preset.';
+                els.presetNameInput.value = activePreset ? `${activePreset.name} Copy` : '';
+                els.btnConfirmPresetModal.textContent = 'Save';
+            }
+
+            els.presetModal.classList.remove('pointer-events-none', 'opacity-0');
+            els.presetModalContent.classList.remove('scale-95');
+            els.presetModalContent.classList.add('scale-100');
+            setTimeout(() => {
+                els.presetNameInput.focus();
+                els.presetNameInput.select();
+            }, 40);
+        }
+
+        function closePresetModal() {
+            els.presetModal.classList.add('pointer-events-none', 'opacity-0');
+            els.presetModalContent.classList.remove('scale-100');
+            els.presetModalContent.classList.add('scale-95');
+        }
+
+        function submitPresetModal() {
+            const name = els.presetNameInput.value.trim();
+            if (!name) {
+                showNotification('Please enter a preset name.', 'error');
+                els.presetNameInput.focus();
+                return;
+            }
+
+            if (presetModalMode === 'rename') {
+                const target = presets.find((p) => { return p.id === activePresetId; });
+                if (target) {
+                    target.name = name;
+                    savePresetsStore();
+                    renderPresetOptions();
+                    showNotification(`Preset renamed to "${name}".`, 'success');
+                }
+            } else {
+                const newId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+                    ? crypto.randomUUID()
+                    : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                presets.push({
+                    id: newId,
+                    name: name,
+                    settings: captureCurrentSettings()
+                });
+                activePresetId = newId;
+                savePresetsStore();
+                renderPresetOptions();
+                showNotification(`Saved preset "${name}".`, 'success');
+            }
+            closePresetModal();
+        }
+
+        els.presetSelect.addEventListener('change', () => {
+            if (appState !== 'idle') {
+                els.presetSelect.value = activePresetId;
+                return;
+            }
+            const chosenId = els.presetSelect.value;
+            if (!chosenId) {
+                activePresetId = '';
+                savePresetsStore();
+                renderPresetOptions();
+                return;
+            }
+            const preset = presets.find((p) => { return p.id === chosenId; });
+            if (!preset) {
+                return;
+            }
+            activePresetId = preset.id;
+            applySettingsObject(preset.settings);
+            saveSettings();
+            savePresetsStore();
+            renderPresetOptions();
+            showNotification(`Loaded preset "${preset.name}".`, 'success');
+        });
+
+        els.btnPresetSave.onclick = () => {
+            const active = presets.find((p) => { return p.id === activePresetId; });
+            if (active) {
+                active.settings = captureCurrentSettings();
+                savePresetsStore();
+                renderPresetOptions();
+                showNotification(`Updated preset "${active.name}".`, 'success');
+            } else {
+                openPresetModal('saveAs');
+            }
+        };
+
+        els.btnPresetSaveAs.onclick = () => {
+            openPresetModal('saveAs');
+        };
+
+        els.btnPresetRename.onclick = () => {
+            if (!activePresetId) {
+                return;
+            }
+            openPresetModal('rename');
+        };
+
+        els.btnPresetDelete.onclick = () => {
+            if (!activePresetId || appState !== 'idle') {
+                return;
+            }
+            const idx = presets.findIndex((p) => { return p.id === activePresetId; });
+            if (idx === -1) {
+                return;
+            }
+            const removedName = presets[idx].name;
+            presets.splice(idx, 1);
+            activePresetId = '';
+            savePresetsStore();
+            renderPresetOptions();
+            showNotification(`Deleted preset "${removedName}".`, 'info');
+        };
+
+        els.btnCancelPresetModal.onclick = closePresetModal;
+        els.btnConfirmPresetModal.onclick = submitPresetModal;
+        els.presetModal.addEventListener('click', (e) => {
+            if (e.target === els.presetModal) {
+                closePresetModal();
+            }
+        });
+        els.presetNameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitPresetModal();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closePresetModal();
+            }
+        });
+
+        for (const el of saveEls) {
+            el.addEventListener('input', () => {
+                syncDependentUI();
+                saveSettings();
+            });
+            el.addEventListener('change', () => {
+                syncDependentUI();
+                saveSettings();
+            });
+        }
+
+        els.btnReset.onclick = () => {
+            if (appState === 'recording' || appState === 'paused') {
+                return;
+            }
+            localStorage.removeItem(STORAGE_KEY);
+            preferredMicId = 'default';
+            isSysMuted = false;
+            isMicMuted = false;
+            activePresetId = '';
+            for (const el of saveEls) {
+                const val = defaultSettings[el.id];
+                if (el.type === 'checkbox') {
+                    el.checked = val;
+                } else {
+                    el.value = val;
+                }
+            }
+            savePresetsStore();
+            syncDependentUI();
+            showNotification('Settings reset to defaults.', 'info');
+        };
+
+        $('container').addEventListener('change', () => {
+            const isWebm = $('container').value === 'webm';
+            if (isWebm && $('codec').value === 'avc') {
+                $('codec').value = 'vp9';
+            }
+            if (!isWebm && $('codec').value === 'vp9') {
+                $('codec').value = 'avc';
+            }
+            saveSettings();
+            renderPresetOptions();
+        });
+
+        $('sysVol').addEventListener('input', () => {
+            if (isSysMuted && +$('sysVol').value > 0) {
+                isSysMuted = false;
+                syncMuteUI();
+                saveSettings();
+                renderPresetOptions();
+            } else {
+                applyAudioGains();
+            }
+        });
+        $('micVol').addEventListener('input', () => {
+            if (isMicMuted && +$('micVol').value > 0) {
+                isMicMuted = false;
+                syncMuteUI();
+                saveSettings();
+                renderPresetOptions();
+            } else {
+                applyAudioGains();
+            }
+        });
+
+        // --- Real FPS Display ---
+        function updateRealFpsDisplay(realFps, targetFps, inactive = false) {
+            if (inactive) {
+                els.realFpsText.textContent = `--/${targetFps}`;
+                els.realFpsText.className = 'text-gray-500 dark:text-gray-400';
+                return;
+            }
+            els.realFpsText.textContent = `${realFps.toFixed(1)}/${targetFps}`;
+            const ratio = realFps / Math.max(1, targetFps);
+            if (ratio >= 0.9) {
+                els.realFpsText.className = 'text-emerald-600 dark:text-emerald-400';
+            } else if (ratio >= 0.6) {
+                els.realFpsText.className = 'text-amber-600 dark:text-amber-400';
+            } else {
+                els.realFpsText.className = 'text-red-600 dark:text-red-400';
+            }
+        }
+
+        function refreshFpsMetric(targetFps, forceUi = false) {
+            const now = performance.now();
+            const windowMs = targetFps < 15 ? 2000 : 1000;
+            while (fpsTimestamps.length > 0 && (now - fpsTimestamps[0]) > windowMs) {
+                fpsTimestamps.shift();
+            }
+            if (!forceUi && (now - lastFpsUiUpdateMs) < 250) {
+                return;
+            }
+            lastFpsUiUpdateMs = now;
+            if (fpsTimestamps.length >= 2) {
+                const spanMs = fpsTimestamps[fpsTimestamps.length - 1] - fpsTimestamps[0];
+                const realFps = spanMs > 0 ? ((fpsTimestamps.length - 1) * 1000) / spanMs : targetFps;
+                updateRealFpsDisplay(realFps, targetFps, false);
+            } else if (fpsTimestamps.length === 1 && (now - lastFrameEncodedMs) <= 1200) {
+                updateRealFpsDisplay(targetFps, targetFps, false);
+            } else {
+                updateRealFpsDisplay(0, targetFps, false);
+            }
+        }
+
+        // --- Audio Level Meter Helpers ---
+        function sampleMeterLevel(analyser, buf, prevSmooth) {
+            if (!analyser || !buf) {
+                return prevSmooth * 0.75;
+            }
+            analyser.getFloatTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) {
+                sum += buf[i] * buf[i];
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            const db = 20 * Math.log10(Math.max(rms, 1e-5));
+            const targetPct = Math.max(0, Math.min(100, ((db + 55) / 55) * 100));
+            if (targetPct > prevSmooth) {
+                return targetPct;
+            }
+            return prevSmooth * 0.84 + targetPct * 0.16;
+        }
+
+        function updateAudioMeters() {
+            sysLevelSmooth = sampleMeterLevel(sysAnalyser, sysMeterBuf, sysLevelSmooth);
+            micLevelSmooth = sampleMeterLevel(micAnalyser, micMeterBuf, micLevelSmooth);
+            const sysClip = `inset(0 ${(100 - sysLevelSmooth).toFixed(1)}% 0 0)`;
+            const micClip = `inset(0 ${(100 - micLevelSmooth).toFixed(1)}% 0 0)`;
+            els.sysMeterBar.style.clipPath = sysClip;
+            els.sysMeterBarPreview.style.clipPath = sysClip;
+            els.micMeterBar.style.clipPath = micClip;
+            els.micMeterBarPreview.style.clipPath = micClip;
+        }
+
+        function resetAudioMeters() {
+            sysLevelSmooth = 0;
+            micLevelSmooth = 0;
+            const zeroClip = 'inset(0 100% 0 0)';
+            els.sysMeterBar.style.clipPath = zeroClip;
+            els.sysMeterBarPreview.style.clipPath = zeroClip;
+            els.micMeterBar.style.clipPath = zeroClip;
+            els.micMeterBarPreview.style.clipPath = zeroClip;
+        }
+
+        // --- AudioWorklet Setup ---
+        async function createAudioPipeline() {
+            const srVal = $('sampleRate').value;
+            if (srVal === 'default') {
+                audioCtx = new AudioContext();
+            } else {
+                audioCtx = new AudioContext({ sampleRate: +srVal });
+            }
+            if (audioCtx.state === 'suspended') {
+                await audioCtx.resume();
+            }
+
+            const workletCode = `
+                class PcmCaptureProcessor extends AudioWorkletProcessor {
+                    constructor() {
+                        super();
+                        this.chunkSize = 2048;
+                        this.left = new Float32Array(this.chunkSize);
+                        this.right = new Float32Array(this.chunkSize);
+                        this.offset = 0;
+                    }
+                    process(inputs) {
+                        const input = inputs[0];
+                        if (!input || input.length === 0) {
+                            return true;
+                        }
+                        const ch0 = input[0];
+                        const ch1 = input.length > 1 ? input[1] : input[0];
+                        if (!ch0) {
+                            return true;
+                        }
+                        for (let i = 0; i < ch0.length; i++) {
+                            this.left[this.offset] = ch0[i];
+                            this.right[this.offset] = ch1 ? ch1[i] : ch0[i];
+                            this.offset++;
+                            if (this.offset >= this.chunkSize) {
+                                const packed = new Float32Array(this.chunkSize * 2);
+                                packed.set(this.left, 0);
+                                packed.set(this.right, this.chunkSize);
+                                this.port.postMessage(packed, [packed.buffer]);
+                                this.offset = 0;
+                            }
+                        }
+                        return true;
+                    }
+                }
+                registerProcessor('pcm-capture-processor', PcmCaptureProcessor);
+            `;
+            const workletBlobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+            await audioCtx.audioWorklet.addModule(workletBlobUrl);
+            URL.revokeObjectURL(workletBlobUrl);
+
+            mixBus = audioCtx.createGain();
+            mixBus.channelCount = 2;
+            mixBus.channelCountMode = 'explicit';
+            mixBus.channelInterpretation = 'speakers';
+
+            workletNode = new AudioWorkletNode(audioCtx, 'pcm-capture-processor', {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                channelCount: 2,
+                channelCountMode: 'explicit'
+            });
+
+            monitorMute = audioCtx.createGain();
+            monitorMute.gain.value = 0;
+
+            mixBus.connect(workletNode);
+            workletNode.connect(monitorMute);
+            monitorMute.connect(audioCtx.destination);
+
+            sysGain = audioCtx.createGain();
+            sysGain.gain.value = isSysMuted ? 0 : +$('sysVol').value;
+            sysAnalyser = audioCtx.createAnalyser();
+            sysAnalyser.fftSize = 256;
+            sysMeterBuf = new Float32Array(sysAnalyser.fftSize);
+            sysGain.connect(sysAnalyser);
+            sysAnalyser.connect(mixBus);
+
+            micGain = audioCtx.createGain();
+            micGain.gain.value = isMicMuted ? 0 : +$('micVol').value;
+            micAnalyser = audioCtx.createAnalyser();
+            micAnalyser.fftSize = 256;
+            micMeterBuf = new Float32Array(micAnalyser.fftSize);
+            micGain.connect(micAnalyser);
+            micAnalyser.connect(mixBus);
+
+            workletNode.port.onmessage = (e) => {
+                if (appState !== 'recording' || !audioSource) {
+                    return;
+                }
+                const packed = e.data;
+                const frames = packed.length / 2;
+                const sampleRate = audioCtx.sampleRate;
+                const ts = audioTsSec;
+                audioTsSec += frames / sampleRate;
+
+                audioWriteQueue = audioWriteQueue.then(async () => {
+                    if (!audioSource || (appState !== 'recording' && appState !== 'paused' && appState !== 'stopping')) {
+                        return;
+                    }
+                    const sample = new AudioSample({
+                        data: packed,
+                        format: 'f32-planar',
+                        numberOfChannels: 2,
+                        sampleRate: sampleRate,
+                        timestamp: ts
+                    });
+                    try {
+                        await audioSource.add(sample);
+                    } catch (err) {
+                        if (!audioErrorNotified) {
+                            audioErrorNotified = true;
+                            showNotification('Audio encoding error: ' + err.message, 'error');
+                        }
+                    } finally {
+                        sample.close();
+                    }
+                });
+            };
+        }
+
+        // --- Microphone Enumeration & Live Switching ---
+        async function refreshMicList() {
+            if (!navigator.mediaDevices?.enumerateDevices) {
+                return;
+            }
+            const currentVal = els.micSelect.value || preferredMicId;
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const inputs = devices.filter((d) => {
+                    return d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications';
+                });
+
+                els.micSelect.innerHTML = '';
+                els.micSelect.add(new Option('Default Microphone', 'default'));
+                els.micSelect.add(new Option('None (Disabled)', 'none'));
+
+                inputs.forEach((d, idx) => {
+                    els.micSelect.add(new Option(d.label || `Microphone ${idx + 1}`, d.deviceId));
+                });
+
+                if ([...els.micSelect.options].some((o) => { return o.value === currentVal; })) {
+                    els.micSelect.value = currentVal;
+                } else if ([...els.micSelect.options].some((o) => { return o.value === preferredMicId; })) {
+                    els.micSelect.value = preferredMicId;
+                } else {
+                    els.micSelect.value = 'default';
+                }
+            } catch {}
+        }
+
+        async function acquireMicStream(deviceId) {
+            if (deviceId === 'none') {
+                return null;
+            }
+            const baseConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: false };
+            try {
+                if (deviceId && deviceId !== 'default') {
+                    return await navigator.mediaDevices.getUserMedia({
+                        audio: { ...baseConstraints, deviceId: { exact: deviceId } }
+                    });
+                }
+                return await navigator.mediaDevices.getUserMedia({ audio: baseConstraints });
+            } catch (err) {
+                if (deviceId && deviceId !== 'default') {
+                    showNotification('Selected mic unavailable; falling back to default mic.', 'info');
+                    els.micSelect.value = 'default';
+                    saveSettings();
+                    return await navigator.mediaDevices.getUserMedia({ audio: baseConstraints });
+                }
+                throw err;
+            }
+        }
+
+        function connectMicStream(stream) {
+            if (micSrcNode) {
+                try { micSrcNode.disconnect(); } catch {}
+                micSrcNode = null;
+            }
+            micStream?.getTracks().forEach((t) => {
+                t.stop();
+            });
+            micStream = stream;
+            if (micStream && audioCtx && micGain && micStream.getAudioTracks().length > 0) {
+                micSrcNode = audioCtx.createMediaStreamSource(new MediaStream([micStream.getAudioTracks()[0]]));
+                micSrcNode.connect(micGain);
+            }
+        }
+
+        els.micSelect.addEventListener('change', async () => {
+            preferredMicId = els.micSelect.value;
+            saveSettings();
+            renderPresetOptions();
+            if (appState === 'ready' || appState === 'recording' || appState === 'paused') {
+                try {
+                    const newMic = await acquireMicStream(els.micSelect.value);
+                    connectMicStream(newMic);
+                    await refreshMicList();
+                    showNotification(
+                        els.micSelect.value === 'none' ? 'Microphone disabled.' : 'Microphone switched.',
+                        'success'
+                    );
+                } catch (err) {
+                    showNotification('Could not switch microphone: ' + err.message, 'error');
+                }
+            }
+        });
+
+        els.btnRefreshMics.onclick = async () => {
+            await refreshMicList();
+            showNotification('Microphone list refreshed.', 'info');
+        };
+        navigator.mediaDevices?.addEventListener('devicechange', refreshMicList);
+
+        loadPresetsStore();
+        loadSettings();
+        refreshMicList();
+
+        // --- UI & Framing Helpers ---
+        function formatTime(sec) {
+            const s = Math.floor(sec);
+            const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+            const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+            const ss = String(s % 60).padStart(2, '0');
+            return `${hh}:${mm}:${ss}`;
+        }
+
+        function getTargetResolution() {
+            let outW = els.screenVideo.videoWidth || 1920;
+            let outH = els.screenVideo.videoHeight || 1080;
+            const preset = $('resPreset').value;
+            if (preset === 'custom') {
+                outW = +$('customW').value || 1920;
+                outH = +$('customH').value || 1080;
+            } else if (preset !== 'native') {
+                const [pw, ph] = preset.split('x').map(Number);
+                outW = pw;
+                outH = ph;
+            }
+            return {
+                w: Math.max(160, Math.floor(outW / 2) * 2),
+                h: Math.max(120, Math.floor(outH / 2) * 2)
+            };
+        }
+
+        function applyPreviewResolution() {
+            const { w, h } = getTargetResolution();
+            els.previewCanvas.width = w;
+            els.previewCanvas.height = h;
+            const srLabel = audioCtx ? `${audioCtx.sampleRate}Hz` : ($('sampleRate').value === 'default' ? 'Auto Hz' : `${$('sampleRate').value}Hz`);
+            els.actualResText.textContent = `${w}×${h} @ ${$('fps').value}fps • ${srLabel}`;
+        }
+
+        function syncControlStates() {
+            const inReady = appState === 'ready';
+            const inRec = appState === 'recording';
+            const inPaused = appState === 'paused';
+            const active = inRec || inPaused;
+
+            els.btnSetup.disabled = active || appState === 'stopping';
+            els.btnStartPause.disabled = !(inReady || active);
+            els.btnStop.disabled = !active;
+            els.btnChangeWin.disabled = !(inReady || active);
+            els.btnBlackout.disabled = !(inReady || active);
+            els.btnReset.disabled = active;
+            syncPresetButtons();
+
+            els.btnStartPause.classList.remove('bg-emerald-600', 'hover:bg-emerald-700', 'bg-amber-500', 'hover:bg-amber-600', 'text-gray-900', 'text-white');
+            if (inRec) {
+                els.btnStartPause.textContent = 'Pause';
+                els.btnStartPause.classList.add('bg-amber-500', 'hover:bg-amber-600', 'text-gray-900');
+            } else if (inPaused) {
+                els.btnStartPause.textContent = 'Continue';
+                els.btnStartPause.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
+            } else {
+                els.btnStartPause.textContent = 'Start';
+                els.btnStartPause.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
+            }
+
+            document.querySelectorAll('[data-lock-ready]').forEach((el) => {
+                el.disabled = inReady || active;
+            });
+            document.querySelectorAll('[data-lock-rec]').forEach((el) => {
+                el.disabled = active;
+            });
+
+            if (appState === 'idle') {
+                els.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-gray-400 inline-block';
+                els.statusText.textContent = 'Idle';
+                updateRealFpsDisplay(0, +$('fps').value, true);
+            } else if (inReady) {
+                els.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shadow-[0_0_8px_#3b82f6]';
+                els.statusText.textContent = 'Preview Ready';
+                updateRealFpsDisplay(0, +$('fps').value, true);
+            } else if (inRec) {
+                els.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 inline-block shadow-[0_0_8px_#ef4444] animate-pulse';
+                els.statusText.textContent = 'Recording';
+            } else if (inPaused) {
+                els.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 inline-block';
+                els.statusText.textContent = 'Paused';
+                updateRealFpsDisplay(0, +$('fps').value, true);
+            } else if (appState === 'stopping') {
+                els.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-blue-400 inline-block animate-pulse';
+                els.statusText.textContent = 'Finalizing...';
+                updateRealFpsDisplay(0, +$('fps').value, true);
+            }
+
+            updateBadge();
+        }
+
+        function updateBadge() {
+            if (isBlackout) {
+                els.previewBadge.textContent = appState === 'paused' ? 'PAUSED • BLACKOUT ON' : 'BLACKOUT ON';
+                els.previewBadge.className = 'absolute top-3 left-3 px-2.5 py-1 rounded text-xs font-bold tracking-wider bg-black/80 border border-red-500/60 text-red-400 pointer-events-none';
+            } else if (appState === 'paused') {
+                els.previewBadge.textContent = 'PAUSED';
+                els.previewBadge.className = 'absolute top-3 left-3 px-2.5 py-1 rounded text-xs font-bold tracking-wider bg-black/80 border border-amber-500/60 text-amber-400 pointer-events-none';
+            } else if (appState === 'ready') {
+                els.previewBadge.textContent = 'PREVIEW (NOT RECORDING)';
+                els.previewBadge.className = 'absolute top-3 left-3 px-2.5 py-1 rounded text-xs font-bold tracking-wider bg-black/80 border border-blue-500/60 text-blue-400 pointer-events-none';
+            } else {
+                els.previewBadge.className = 'hidden';
+            }
+        }
+
+        function drawFrameToCanvas(targetCtx, targetCanvas) {
+            targetCtx.fillStyle = '#000000';
+            targetCtx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+
+            if (isBlackout || els.screenVideo.readyState < 2 || !els.screenVideo.videoWidth) {
+                return;
+            }
+
+            const vw = els.screenVideo.videoWidth;
+            const vh = els.screenVideo.videoHeight;
+            const cw = targetCanvas.width;
+            const ch = targetCanvas.height;
+            const mode = $('scaleMode').value;
+
+            if (mode === 'stretch') {
+                targetCtx.drawImage(els.screenVideo, 0, 0, cw, ch);
+            } else if (mode === 'cover') {
+                const scale = Math.max(cw / vw, ch / vh);
+                const dw = vw * scale;
+                const dh = vh * scale;
+                targetCtx.drawImage(els.screenVideo, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+            } else {
+                const scale = Math.min(cw / vw, ch / vh);
+                const dw = vw * scale;
+                const dh = vh * scale;
+                targetCtx.drawImage(els.screenVideo, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+            }
+        }
+
+        function startPreviewLoop() {
+            if (previewRafId) {
+                cancelAnimationFrame(previewRafId);
+            }
+            const loop = () => {
+                if (appState === 'idle' || appState === 'stopping') {
+                    return;
+                }
+                drawFrameToCanvas(previewCtx, els.previewCanvas);
+                updateAudioMeters();
+                previewRafId = requestAnimationFrame(loop);
+            };
+            previewRafId = requestAnimationFrame(loop);
+        }
+
+        function clearPreview() {
+            if (previewRafId) {
+                cancelAnimationFrame(previewRafId);
+                previewRafId = null;
+            }
+            previewCtx.fillStyle = '#000000';
+            previewCtx.fillRect(0, 0, els.previewCanvas.width, els.previewCanvas.height);
+            els.previewBadge.className = 'hidden';
+            resetAudioMeters();
+        }
+
+        // --- Stream & Audio Helpers ---
+        function attachSystemAudio(stream) {
+            if (!audioCtx || !sysGain) {
+                return;
+            }
+            if (sysSrcNode) {
+                try { sysSrcNode.disconnect(); } catch {}
+                sysSrcNode = null;
+            }
+            const audioTracks = stream.getAudioTracks();
+            if (audioTracks.length > 0) {
+                sysSrcNode = audioCtx.createMediaStreamSource(new MediaStream([audioTracks[0]]));
+                sysSrcNode.connect(sysGain);
+            } else {
+                showNotification('No system audio track received (tick "Also share audio" in the screen picker if needed).', 'info');
+            }
+        }
+
+        const onVideoTrackEnded = () => {
+            if (appState === 'recording' || appState === 'paused') {
+                stopRecording();
+            } else if (appState === 'ready') {
+                cleanupSession().then(() => {
+                    appState = 'idle';
+                    clearPreview();
+                    syncControlStates();
+                    showNotification('Screen sharing ended.', 'info');
+                });
+            }
+        };
+
+        async function bindScreenStream(newStream) {
+            if (currentVideoTrack) {
+                currentVideoTrack.removeEventListener('ended', onVideoTrackEnded);
+            }
+            const oldStream = screenStream;
+            screenStream = newStream;
+            currentVideoTrack = screenStream.getVideoTracks()[0];
+            currentVideoTrack.addEventListener('ended', onVideoTrackEnded);
+
+            els.screenVideo.srcObject = screenStream;
+            await els.screenVideo.play();
+            if (!els.screenVideo.videoWidth) {
+                await new Promise((resolve) => {
+                    els.screenVideo.addEventListener('loadedmetadata', resolve, { once: true });
+                    setTimeout(resolve, 500);
+                });
+            }
+
+            attachSystemAudio(screenStream);
+            oldStream?.getTracks().forEach((t) => {
+                t.stop();
+            });
+
+            if (appState === 'ready') {
+                applyPreviewResolution();
+            }
+        }
+
+        function getDisplayCaptureOptions(fps) {
+            return {
+                video: { frameRate: { ideal: fps, max: fps } },
+                audio: {
+                    echoCancellation: false,
+                    noiseSuppression: false,
+                    autoGainControl: false,
+                    suppressLocalAudioPlayback: false
+                },
+                systemAudio: 'include',
+                windowAudio: 'window'
+            };
+        }
+
+        // --- 1. Setup Recording ---
+        els.btnSetup.onclick = async () => {
+            if (!('showSaveFilePicker' in window)) {
+                showNotification('Your browser does not support File System Access. Use Chrome, Edge, or Brave.', 'error');
+                return;
+            }
+
+            if (appState === 'ready') {
+                await cleanupSession();
+                appState = 'idle';
+                clearPreview();
+                syncControlStates();
+            }
+
+            const ext = $('container').value;
+            try {
+                if (!pendingFileHandle) {
+                    pendingFileHandle = await window.showSaveFilePicker({
+                        suggestedName: `recording-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`,
+                        types: ext === 'mp4'
+                            ? [{ description: 'MP4 Video', accept: { 'video/mp4': ['.mp4'] } }]
+                            : [{ description: 'WebM Video', accept: { 'video/webm': ['.webm'] } }]
+                    });
+                    els.fileLabel.textContent = `Target: ${pendingFileHandle.name}`;
+                }
+
+                const fps = +$('fps').value;
+                let newScreenStream;
+                try {
+                    newScreenStream = await navigator.mediaDevices.getDisplayMedia(getDisplayCaptureOptions(fps));
+                } catch (err) {
+                    if (err.name === 'AbortError') {
+                        pendingFileHandle = null;
+                        els.fileLabel.textContent = 'Output file will be chosen during Setup Recording.';
+                        return;
+                    }
+                    if (err.name === 'InvalidStateError' || err.name === 'NotAllowedError') {
+                        showNotification(`File "${pendingFileHandle.name}" chosen. Click Setup Recording again to select a window.`, 'info');
+                        return;
+                    }
+                    throw err;
+                }
+
+                fileHandle = pendingFileHandle;
+                pendingFileHandle = null;
+
+                let initialMic = null;
+                if (els.micSelect.value !== 'none') {
+                    try {
+                        initialMic = await acquireMicStream(els.micSelect.value);
+                        await refreshMicList();
+                    } catch (micErr) {
+                        showNotification('Microphone unavailable (' + micErr.message + '). Continuing without mic.', 'error');
+                    }
+                }
+
+                await createAudioPipeline();
+                connectMicStream(initialMic);
+                await bindScreenStream(newScreenStream);
+
+                appState = 'ready';
+                applyPreviewResolution();
+                els.elapsedText.textContent = '00:00:00';
+                els.bytesText.textContent = '0.0 MB';
+                startPreviewLoop();
+                syncControlStates();
+                els.logNote.textContent = 'Preview active. Check your audio meters, adjust settings if needed, then click Start.';
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    console.error(err);
+                    showNotification('Setup failed: ' + err.message, 'error');
+                }
+                await cleanupSession();
+                appState = 'idle';
+                syncControlStates();
+            }
+        };
+
+        // --- 2. Start / Pause / Continue ---
+        els.btnStartPause.onclick = async () => {
+            if (appState === 'ready') {
+                await beginRecording();
+            } else if (appState === 'recording') {
+                pauseStartMs = performance.now();
+                appState = 'paused';
+                fpsTimestamps = [];
+                syncControlStates();
+            } else if (appState === 'paused') {
+                totalPausedMs += (performance.now() - pauseStartMs);
+                fpsTimestamps = [];
+                lastFrameEncodedMs = performance.now();
+                appState = 'recording';
+                syncControlStates();
+            }
+        };
+
+        async function beginRecording() {
+            try {
+                if (audioCtx?.state === 'suspended') {
+                    await audioCtx.resume();
+                }
+
+                const fps = +$('fps').value;
+                const { w: outW, h: outH } = getTargetResolution();
+
+                encodeCanvas.width = outW;
+                encodeCanvas.height = outH;
+                els.previewCanvas.width = outW;
+                els.previewCanvas.height = outH;
+                els.actualResText.textContent = `${outW}×${outH} @ ${fps}fps • ${audioCtx.sampleRate}Hz`;
+
+                const codec = $('codec').value;
+                const rateMode = $('rateMode').value;
+                const hwAccel = $('hwAccel').value;
+                const videoKbps = +$('videoKbps').value;
+                const crf = +$('crf').value;
+                const keyInterval = +$('keyInterval').value;
+
+                let quality = rateMode === 'quantizer'
+                    ? new Quality({ quantizer: crf })
+                    : new Quality({ bitrate: videoKbps * 1000, bitrateMode: rateMode });
+
+                const testSupported = await canEncodeVideo(codec, {
+                    width: outW, height: outH, frameRate: fps, quality, hardwareAcceleration: hwAccel
+                });
+                if (!testSupported && rateMode === 'quantizer') {
+                    quality = new Quality({ bitrate: videoKbps * 1000, bitrateMode: 'variable' });
+                    showNotification(`Quantizer mode unsupported for ${codec.toUpperCase()}; fell back to ${videoKbps} kbps VBR.`, 'info');
+                }
+
+                const isMp4 = $('container').value === 'mp4';
+                let audioCodec = 'opus';
+                if (isMp4) {
+                    if (!(await canEncodeAudio('aac', { sampleRate: audioCtx.sampleRate, numberOfChannels: 2 }))) {
+                        try {
+                            const aacMod = await import('https://cdn.jsdelivr.net/npm/@mediabunny/aac-encoder/+esm');
+                            aacMod.registerAacEncoder();
+                        } catch (err) {
+                            console.warn('AAC polyfill load failed:', err);
+                        }
+                    }
+                    audioCodec = (await getFirstEncodableAudioCodec(['aac', 'opus'])) || 'aac';
+                } else {
+                    audioCodec = (await getFirstEncodableAudioCodec(['opus'])) || 'opus';
+                }
+
+                writableStream = await fileHandle.createWritable();
+
+                output = new Output({
+                    format: isMp4 ? new Mp4OutputFormat({ fastStart: 'fragmented' }) : new WebMOutputFormat(),
+                    target: new StreamTarget(writableStream, { chunked: true, chunkSize: 4 * 1024 * 1024 })
+                });
+
+                videoSource = new CanvasSource(encodeCanvas, {
+                    codec,
+                    quality,
+                    keyFrameInterval: keyInterval,
+                    latencyMode: 'realtime',
+                    hardwareAcceleration: hwAccel,
+                    onEncodedPacket: (pkt) => {
+                        bytesEncoded += pkt.data?.byteLength ?? 0;
+                    }
+                });
+
+                audioSource = new AudioSampleSource({
+                    codec: audioCodec,
+                    quality: new Quality({ bitrate: +$('audioKbps').value * 1000 }),
+                    onEncodedPacket: (pkt) => {
+                        bytesEncoded += pkt.data?.byteLength ?? 0;
+                    }
+                });
+
+                output.addVideoTrack(videoSource, { frameRate: fps });
+                output.addAudioTrack(audioSource);
+                await output.start();
+
+                recordStartMs = performance.now();
+                totalPausedMs = 0;
+                lastVideoTs = -0.001;
+                audioTsSec = 0;
+                audioWriteQueue = Promise.resolve();
+                audioErrorNotified = false;
+                bytesEncoded = 0;
+                fpsTimestamps = [];
+                lastFpsUiUpdateMs = 0;
+                lastFrameEncodedMs = performance.now();
+                appState = 'recording';
+
+                try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+
+                const workerBlob = new Blob([
+                    `let id; onmessage = (e) => { if (e.data.fps) { clearInterval(id); id = setInterval(() => postMessage(0), 1000 / e.data.fps); } else { clearInterval(id); } };`
+                ], { type: 'application/javascript' });
+                worker = new Worker(URL.createObjectURL(workerBlob));
+                worker.onmessage = () => {
+                    renderAndEncodeFrame(fps);
+                };
+                worker.postMessage({ fps });
+
+                if (fpsWatchdogId) {
+                    clearInterval(fpsWatchdogId);
+                }
+                fpsWatchdogId = setInterval(() => {
+                    if (appState === 'recording' && (performance.now() - lastFrameEncodedMs) > 1200) {
+                        refreshFpsMetric(fps, true);
+                    }
+                }, 500);
+
+                syncControlStates();
+            } catch (err) {
+                console.error(err);
+                showNotification('Could not start recording: ' + err.message, 'error');
+                appState = 'ready';
+                syncControlStates();
+            }
+        }
+
+        async function renderAndEncodeFrame(fps) {
+            if (appState !== 'recording' || videoBusy) {
+                return;
+            }
+            videoBusy = true;
+            try {
+                const activeSec = (performance.now() - recordStartMs - totalPausedMs) / 1000;
+                const ts = Math.max(lastVideoTs + 0.001, activeSec);
+                lastVideoTs = ts;
+
+                drawFrameToCanvas(encodeCtx, encodeCanvas);
+                await videoSource.add(ts, 1 / fps);
+
+                const now = performance.now();
+                lastFrameEncodedMs = now;
+                fpsTimestamps.push(now);
+                refreshFpsMetric(fps, false);
+
+                els.elapsedText.textContent = formatTime(ts);
+                els.bytesText.textContent = (bytesEncoded / (1024 * 1024)).toFixed(1) + ' MB';
+            } catch (e) {
+                console.error('Video encode error:', e);
+            } finally {
+                videoBusy = false;
+            }
+        }
+
+        // --- 3. Change Window ---
+        els.btnChangeWin.onclick = async () => {
+            if (!(appState === 'ready' || appState === 'recording' || appState === 'paused')) {
+                return;
+            }
+            try {
+                const fps = +$('fps').value;
+                const newStream = await navigator.mediaDevices.getDisplayMedia(getDisplayCaptureOptions(fps));
+                await bindScreenStream(newStream);
+                showNotification('Switched capture window.', 'success');
+                if (appState === 'recording' || appState === 'paused') {
+                    els.logNote.textContent = `Switched window. Scaling into ${encodeCanvas.width}×${encodeCanvas.height} (${$('scaleMode').options[$('scaleMode').selectedIndex].text}).`;
+                }
+            } catch (e) {
+                if (e.name !== 'AbortError') {
+                    showNotification('Could not switch window: ' + e.message, 'error');
+                }
+            }
+        };
+
+        // --- 4. Blackout Screen ---
+        els.btnBlackout.onclick = () => {
+            isBlackout = !isBlackout;
+            els.btnBlackout.textContent = `Blackout Screen: ${isBlackout ? 'ON' : 'OFF'}`;
+            els.btnBlackout.classList.toggle('bg-red-600', isBlackout);
+            els.btnBlackout.classList.toggle('hover:bg-red-700', isBlackout);
+            els.btnBlackout.classList.toggle('text-white', isBlackout);
+            els.btnBlackout.classList.toggle('ring-2', isBlackout);
+            els.btnBlackout.classList.toggle('ring-red-400', isBlackout);
+            els.btnBlackout.classList.toggle('bg-gray-100', !isBlackout);
+            els.btnBlackout.classList.toggle('dark:bg-gray-700', !isBlackout);
+            updateBadge();
+        };
+
+        // --- 5. Stop & Save ---
+        els.btnStop.onclick = stopRecording;
+
+        async function stopRecording() {
+            if (!(appState === 'recording' || appState === 'paused')) {
+                return;
+            }
+            appState = 'stopping';
+            syncControlStates();
+
+            if (worker) {
+                worker.postMessage({});
+                worker.terminate();
+                worker = null;
+            }
+            if (fpsWatchdogId) {
+                clearInterval(fpsWatchdogId);
+                fpsWatchdogId = null;
+            }
+
+            try {
+                await audioWriteQueue;
+                videoSource?.close();
+                audioSource?.close();
+                await output?.finalize();
+                try {
+                    if (writableStream && !writableStream.locked) {
+                        await writableStream.close();
+                    }
+                } catch {}
+                showNotification(`Saved recording to "${fileHandle?.name}".`, 'success');
+                els.logNote.textContent = `Saved recording to "${fileHandle?.name}".`;
+            } catch (e) {
+                console.error(e);
+                showNotification('Error finalizing: ' + e.message, 'error');
+            }
+
+            clearPreview();
+            await cleanupSession();
+            isBlackout = false;
+            els.btnBlackout.textContent = 'Blackout Screen: OFF';
+            els.btnBlackout.className = 'sm:col-span-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-300 dark:border-gray-600 py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+            appState = 'idle';
+            syncControlStates();
+            els.statusText.textContent = 'Saved!';
+        }
+
+        async function cleanupSession() {
+            if (currentVideoTrack) {
+                currentVideoTrack.removeEventListener('ended', onVideoTrackEnded);
+                currentVideoTrack = null;
+            }
+            screenStream?.getTracks().forEach((t) => {
+                t.stop();
+            });
+            micStream?.getTracks().forEach((t) => {
+                t.stop();
+            });
+            els.screenVideo.srcObject = null;
+            if (sysSrcNode) {
+                try { sysSrcNode.disconnect(); } catch {}
+                sysSrcNode = null;
+            }
+            if (micSrcNode) {
+                try { micSrcNode.disconnect(); } catch {}
+                micSrcNode = null;
+            }
+            if (workletNode) {
+                try { workletNode.port.onmessage = null; workletNode.disconnect(); } catch {}
+                workletNode = null;
+            }
+            if (monitorMute) {
+                try { monitorMute.disconnect(); } catch {}
+                monitorMute = null;
+            }
+            mixBus = null;
+            sysAnalyser = null;
+            micAnalyser = null;
+            sysMeterBuf = null;
+            micMeterBuf = null;
+            fpsTimestamps = [];
+            if (audioCtx && audioCtx.state !== 'closed') {
+                await audioCtx.close().catch(() => {});
+            }
+            try { await wakeLock?.release(); } catch {}
+            screenStream = micStream = audioCtx = sysGain = micGain = wakeLock = null;
+            output = videoSource = audioSource = writableStream = null;
+        }
+    </script>
+</body>
+</html>

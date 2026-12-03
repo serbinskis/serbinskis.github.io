@@ -5,6 +5,11 @@ var navigationItems = [
         icon: "fas fa-home",
     },
     {
+        name: "Screen Recorder",
+        href: "/screen-recorder",
+        icon: "fa-solid fa-desktop",
+    },
+    {
         name: "Image OCR",
         href: "/image-ocr",
         icon: "fa-solid fa-image",
