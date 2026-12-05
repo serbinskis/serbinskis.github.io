@@ -46,7 +46,7 @@ prog_continue:
     mov ah, 07h               ; Function to call with interrupt
     mov al, 0x00              ; Scroll whole window
     mov bh, [bg_color]        ; Load color attribute (high nibble = bg, low nibble = fg)
-    mov cx, 0x0000            ; Row 0,col 0
+    mov cx, 0x0000            ; Row 0, col 0
     mov dx, 0x184f
     int 10h
 

@@ -3,26 +3,21 @@ const MAX_TEXT_LENGTH = 3000;
 const MAX_INPUT_BYTES = MAX_TEXT_LENGTH - 1; // Leave room for null terminator
 const MBR_SECTOR_SIZE = 512;
 
-// Offsets inside CustomMBR.bin (512-byte stub + 3000-byte text)
+// Patch offsets & hex signatures
 const BIN_MBR_COLOR_OFFSET = 0x1FD; // 509 (512 - 3, right before 0x55AA at 0x1FE)
+const EXE_MAX_MBR_SIZE = 65536;   // MBRCode: array[0..65535] (64 KB)
+const EXE_MAX_MBR_PAYLOAD = EXE_MAX_MBR_SIZE - MBR_SECTOR_SIZE; // 65,024 bytes
+const EXE_MAX_UEFI_SIZE = 262144; // UEFICode: array[0..262143] (256 KB)
 
-// Offsets inside CustomMBR.exe
-const EXE_ENDING_ADDRESS = 0x75E94;
-const EXE_MBR_COLOR_ADDRESS = 0x7AD44;
-const EXE_MBR_TEXT_ADDRESS = 0x7AF04;
-const EXE_UEFI_COLOR_ADDRESS = 0x81834;
-const EXE_UEFI_TEXT_ADDRESS = 0x84244;
+const MARKER_MBR = [0x31, 0x32, 0x33, 0x34, 0x35, 0x00, 0x00, 0x00, 0x00]; // Hex: 313233343500000000
+const MARKER_UEFI = [0x35, 0x34, 0x33, 0x32, 0x31, 0x00, 0x00, 0x00, 0x00]; // Hex: 353433323100000000
+// Hex: 30000000FFFFFFFF0100000031000000FFFFFFFF0100000032000000FFFFFFFF0100000033
+const MARKER_ENDING = [0x30, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x31, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x33];
 
 // Marker inside bootx64.efi: L"EFIDebug\0Lang\0" (+32 bytes -> text, -0x2A10 -> color)
-const MARKER_EFI_LANG = [
-    0x45, 0x00, 0x46, 0x00, 0x49, 0x00, 0x44, 0x00,
-    0x65, 0x00, 0x62, 0x00, 0x75, 0x00, 0x67, 0x00,
-    0x00, 0x00,
-    0x4C, 0x00, 0x61, 0x00, 0x6E, 0x00, 0x67, 0x00,
-    0x00, 0x00
-];
+const MARKER_EFI_LANG = [0x45, 0x00, 0x46, 0x00, 0x49, 0x00, 0x44, 0x00, 0x65, 0x00, 0x62, 0x00, 0x75, 0x00, 0x67, 0x00, 0x00, 0x00, 0x4C, 0x00, 0x61, 0x00, 0x6E, 0x00, 0x67, 0x00, 0x00, 0x00];
 const EFI_MARKER_TO_TEXT_OFFSET = 32;
-const EFI_TEXT_TO_COLOR_DELTA = EXE_UEFI_TEXT_ADDRESS - EXE_UEFI_COLOR_ADDRESS; // 0x2A10 (10,768)
+const EFI_TEXT_TO_COLOR_DELTA = 10768; // 0x2A10 (10,768)
 
 const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
 const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
@@ -506,21 +501,45 @@ async function buildUefiBytes() {
 }
 
 async function buildExeBytes() {
+    const mbrBytes = await buildMbrBytes();
+    const uefiBytes = await buildUefiBytes();
+
+    if (mbrBytes.length > EXE_MAX_MBR_SIZE) {
+        throw new Error(`MBR image (${mbrBytes.length} B) exceeds 64 KB slot in executable.`);
+    }
+
+    if (uefiBytes.length > EXE_MAX_UEFI_SIZE) {
+        throw new Error(`UEFI image (${uefiBytes.length} B) exceeds 256 KB slot in executable.`);
+    }
+
     const exeTemplate = await loadExeTemplate();
     let out = new Uint8Array(exeTemplate);
 
-    const text = getEncodedPayloadText();
-    const colorByte = getColorByte();
-
-    if (EXE_UEFI_TEXT_ADDRESS + MAX_TEXT_LENGTH * 2 > out.length) {
-        throw new Error('CustomMBR.exe offsets are out of bounds.');
+    const mbrAddr = indexOfBytes(out, MARKER_MBR);
+    if (mbrAddr === -1) {
+        throw new Error('Could not locate MBR marker (313233343500000000) in executable.');
     }
 
-    out[EXE_ENDING_ADDRESS] = el.endingSelect.value.charCodeAt(0);
-    out[EXE_MBR_COLOR_ADDRESS] = colorByte;
-    writeAsciiBuffer(out, EXE_MBR_TEXT_ADDRESS, text, MAX_TEXT_LENGTH);
-    out[EXE_UEFI_COLOR_ADDRESS] = colorByte;
-    writeUtf16LeBuffer(out, EXE_UEFI_TEXT_ADDRESS, text, MAX_TEXT_LENGTH * 2);
+    const uefiAddr = indexOfBytes(out, MARKER_UEFI);
+    if (uefiAddr === -1) {
+        throw new Error('Could not locate UEFI marker (353433323100000000) in executable.');
+    }
+
+    const endingAddr = indexOfBytes(out, MARKER_ENDING);
+    if (endingAddr === -1) {
+        throw new Error('Could not locate ending marker in executable.');
+    }
+
+    if (mbrAddr + mbrBytes.length > out.length) {
+        throw new Error('MBRCode slot out of bounds in executable.');
+    }
+    if (uefiAddr + uefiBytes.length > out.length) {
+        throw new Error('UEFICode slot out of bounds in executable.');
+    }
+
+    out.set(mbrBytes, mbrAddr);
+    out.set(uefiBytes, uefiAddr);
+    out[endingAddr] = el.endingSelect.value.charCodeAt(0);
 
     if (state.customIconBytes) {
         showToast('Applying custom icon to EXE...', 'info');
