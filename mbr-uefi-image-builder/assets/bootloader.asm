@@ -209,4 +209,4 @@ comp:
 end_of_file:
 
 ; Pad disk image for extra space
-times 100 * SECTOR_SIZE - ($ - $$) db 0
+times 128 * SECTOR_SIZE - ($ - $$) db 0
