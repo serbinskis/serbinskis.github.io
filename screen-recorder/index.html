@@ -81,6 +81,11 @@
 
     <main class="container mx-auto max-w-5xl p-4 flex-grow grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
 
+        <!-- Mobile Unsupported Notice -->
+        <div id="mobileNotice" class="hidden lg:col-span-12 bg-amber-100 dark:bg-amber-900/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 px-4 py-3 rounded-lg text-sm">
+            <strong>Desktop Browser Required:</strong> Mobile browsers (Android &amp; iOS) do not support web screen capture (<code>getDisplayMedia</code>). Please open this page on desktop Chrome, Edge, or Brave.
+        </div>
+
         <!-- LEFT: PRESETS, SETTINGS & AUDIO MIXER -->
         <div id="settings-card" class="lg:col-span-5 select-none bg-white dark:bg-gray-800 p-4 rounded-lg shadow-md transition-colors duration-300 flex flex-col gap-3">
             <!-- Presets Box -->
@@ -88,7 +93,7 @@
                 <div class="flex justify-between items-center">
                     <label class="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
                         Presets
-                        <span class="cursor-help text-[10px] font-normal normal-case text-gray-400 hover:text-blue-500 transition-colors" title="Save, load, rename, or delete named combinations of video, audio, and mixer settings. An asterisk (*) means you modified settings since loading the preset.">(?)</span>
+                        <span class="cursor-help text-[10px] font-normal normal-case text-gray-400 hover:text-blue-500 transition-colors" title="Save, load, rename, or delete named combinations of video, audio, timer, and mixer settings. An asterisk (*) means you modified settings since loading the preset.">(?)</span>
                     </label>
                     <button id="btnResetSettings" class="px-2 py-0.5 text-[11px] font-medium bg-white dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Restore all settings to defaults (keeps your saved presets)">
                         Reset Defaults
@@ -135,7 +140,7 @@
                 <div>
                     <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                         Video Codec
-                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="H.264 (AVC) has the widest player & GPU hardware support. VP9 and AV1 compress better for smaller files, but may use more CPU.">(?)</span>
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="H.264 (AVC) has widest compatibility. VP9 and AV1 compress much smaller for long recordings (AV1 gives the smallest files).">(?)</span>
                     </label>
                     <select id="codec" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="avc">H.264 (AVC)</option>
@@ -166,7 +171,7 @@
                 <div>
                     <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                         FPS
-                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Frames per second. 5-15 fps saves space for static content/slides; 30-60 fps gives smoother video motion.">(?)</span>
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Frames per second. 5–15 fps saves space for static content/slides; 30–60 fps gives smoother video motion.">(?)</span>
                     </label>
                     <select id="fps" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="5">5 fps</option>
@@ -214,7 +219,7 @@
                 <div>
                     <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                         Rate Control
-                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="VBR adjusts bitrate dynamically around your kbps target. CBR keeps bitrate fixed. Quantizer/CRF targets constant visual quality (uses the CRF slider).">(?)</span>
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="VBR adjusts bitrate dynamically around your kbps target. CBR keeps bitrate fixed. Quantizer/CRF targets constant visual quality (best for small files on static screens).">(?)</span>
                     </label>
                     <select id="rateMode" data-save data-lock-ready class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="variable">VBR (kbps)</option>
@@ -239,7 +244,7 @@
                 <div>
                     <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                         Video Bitrate (kbps)
-                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Target video data rate in kilobits/sec when using VBR or CBR (e.g., 2500-6000 for 1080p). Also used as fallback if Quantizer isn't supported.">(?)</span>
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Target video data rate in kilobits/sec when using VBR or CBR (e.g., 1000–2500 for small files, 4500+ for sharp motion). Also used as fallback if Quantizer isn't supported.">(?)</span>
                     </label>
                     <input id="videoKbps" data-save data-lock-ready type="number" value="4500" min="200" max="50000" step="100" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                 </div>
@@ -247,7 +252,7 @@
                     <div class="flex justify-between text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                         <span class="flex items-center gap-1">
                             Quantizer / CRF
-                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Used when Rate Control is 'Quantizer / CRF-like'. Lower = sharper quality & larger file (18-24 high, 26 balanced, 35+ small/compressed).">(?)</span>
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Used when Rate Control is 'Quantizer / CRF-like'. Lower = sharper quality & larger file (18–24 high, 26 balanced, 32–40 small file).">(?)</span>
                         </span>
                         <span id="crfVal" class="font-mono text-blue-600 dark:text-blue-400">26</span>
                     </div>
@@ -258,7 +263,7 @@
             <div>
                 <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                     Keyframe Interval (s)
-                    <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="How often (in seconds) a full independent frame is saved. Shorter = faster video scrubbing & better crash recovery; longer = slightly smaller files. 2s is ideal.">(?)</span>
+                    <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="How often (in seconds) a full independent frame is saved. Shorter = faster scrubbing & better crash recovery; longer (5–10s) = smaller files. 2s is ideal.">(?)</span>
                 </label>
                 <input id="keyInterval" data-save data-lock-ready type="number" value="2" min="1" max="10" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
             </div>
@@ -283,7 +288,7 @@
                     <div>
                         <label class="flex items-center gap-1 text-xs font-medium mb-1 text-gray-600 dark:text-gray-400">
                             Audio Bitrate (kbps)
-                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="AAC (MP4) or Opus (WebM) audio quality in kilobits/sec. 96-128 kbps is great for voice/calls; 192-320 kbps for music.">(?)</span>
+                            <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="AAC (MP4) or Opus (WebM) audio quality in kilobits/sec. 64–96 kbps saves space for voice; 128–192 kbps for music.">(?)</span>
                         </label>
                         <input id="audioKbps" data-save data-lock-ready type="number" value="128" min="32" max="320" step="16" class="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed">
                     </div>
@@ -418,6 +423,47 @@
                 </button>
             </div>
 
+            <!-- Auto-Stop Timer -->
+            <div class="select-none bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">Auto-Stop Timer</span>
+                        <span class="cursor-help text-[10px] text-gray-400 hover:text-blue-500 transition-colors" title="Automatically stops and saves the recording after the chosen duration. Your input time (HH:MM:SS) is saved permanently and is never overwritten by the countdown.">(?)</span>
+                        <span id="timerStatusBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400">Off</span>
+                    </div>
+                    <label class="inline-flex items-center cursor-pointer flex-shrink-0" title="Automatically arm and start this timer whenever you click Start to begin recording">
+                        <span class="mr-2.5 text-xs text-gray-600 dark:text-gray-400">Auto-start with recording</span>
+                        <span class="relative">
+                            <input type="checkbox" id="timerAutoStart" data-save class="sr-only peer disabled:opacity-50 disabled:cursor-not-allowed">
+                            <div class="w-9 h-5 bg-gray-200 dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                        </span>
+                    </label>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1">
+                        <input id="timerH" data-save type="number" min="0" max="99" value="0" class="w-12 text-sm font-mono text-center bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 focus:ring-2 focus:ring-blue-500 outline-none" title="Hours">
+                        <span class="text-xs text-gray-500">h</span>
+                        <input id="timerM" data-save type="number" min="0" max="59" value="30" class="w-12 text-sm font-mono text-center bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 focus:ring-2 focus:ring-blue-500 outline-none" title="Minutes">
+                        <span class="text-xs text-gray-500">m</span>
+                        <input id="timerS" data-save type="number" min="0" max="59" value="0" class="w-12 text-sm font-mono text-center bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 focus:ring-2 focus:ring-blue-500 outline-none" title="Seconds">
+                        <span class="text-xs text-gray-500">s</span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button id="btnTimerToggle" type="button" class="px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors" title="Start / arm or pause the auto-stop timer">
+                            Start Timer
+                        </button>
+                        <button id="btnTimerApply" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Update the active/paused timer to the new input time">
+                            Apply Change
+                        </button>
+                        <button id="btnTimerCancel" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 bg-white dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/30 border border-gray-300 dark:border-gray-600 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Cancel the active/armed timer (keeps your saved input time)">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <p id="logNote" class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
                 Click <strong>Setup Recording</strong> to choose a save file and window for live preview, then click <strong>Start</strong> when ready.
                 For system sound, pick <strong>Entire Screen</strong> or a <strong>Browser Tab</strong> and tick <em>Also share audio</em>.
@@ -434,6 +480,20 @@
             <div class="flex justify-end gap-2">
                 <button id="btnCancelPresetModal" type="button" class="px-3.5 py-1.5 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors">Cancel</button>
                 <button id="btnConfirmPresetModal" type="button" class="px-3.5 py-1.5 text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 rounded-lg transition-colors">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cancel Active Recording Confirmation Modal -->
+    <div id="cancelConfirmModal" class="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 opacity-0 pointer-events-none transition-opacity duration-200 backdrop-blur-sm">
+        <div id="cancelConfirmContent" class="bg-white dark:bg-gray-800 rounded-lg p-5 max-w-sm w-full shadow-xl border border-gray-200 dark:border-gray-700 transform scale-95 transition-transform duration-200">
+            <h3 class="text-base font-bold text-red-600 dark:text-red-400 mb-1">Discard Active Recording?</h3>
+            <p id="cancelConfirmMessage" class="text-xs text-gray-600 dark:text-gray-300 leading-relaxed mb-4">
+                This will stop recording and permanently delete the file.
+            </p>
+            <div class="flex justify-end gap-2">
+                <button id="btnKeepRecording" type="button" class="px-3.5 py-1.5 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors">Keep Recording</button>
+                <button id="btnConfirmDiscard" type="button" class="px-3.5 py-1.5 text-sm font-semibold bg-red-600 text-white hover:bg-red-700 rounded-lg transition-colors">Discard &amp; Delete File</button>
             </div>
         </div>
     </div>
@@ -455,6 +515,7 @@
             themeToggle: $('theme-toggle'),
             lightIcon: $('theme-icon-light'),
             darkIcon: $('theme-icon-dark'),
+            mobileNotice: $('mobileNotice'),
             screenVideo: $('screenVideo'),
             previewCanvas: $('previewCanvas'),
             previewBadge: $('previewBadge'),
@@ -478,6 +539,11 @@
             presetNameInput: $('presetNameInput'),
             btnCancelPresetModal: $('btnCancelPresetModal'),
             btnConfirmPresetModal: $('btnConfirmPresetModal'),
+            cancelConfirmModal: $('cancelConfirmModal'),
+            cancelConfirmContent: $('cancelConfirmContent'),
+            cancelConfirmMessage: $('cancelConfirmMessage'),
+            btnKeepRecording: $('btnKeepRecording'),
+            btnConfirmDiscard: $('btnConfirmDiscard'),
             sysMeterBar: $('sysMeterBar'),
             micMeterBar: $('micMeterBar'),
             sysMeterBarPreview: $('sysMeterBarPreview'),
@@ -490,6 +556,10 @@
             micIconOff: $('micIconOff'),
             sysMuteBadge: $('sysMuteBadge'),
             micMuteBadge: $('micMuteBadge'),
+            timerStatusBadge: $('timerStatusBadge'),
+            btnTimerToggle: $('btnTimerToggle'),
+            btnTimerApply: $('btnTimerApply'),
+            btnTimerCancel: $('btnTimerCancel'),
             statusDot: $('statusDot'),
             statusText: $('statusText'),
             realFpsText: $('realFpsText'),
@@ -509,6 +579,12 @@
         let isBlackout = false;
         let isSysMuted = false;
         let isMicMuted = false;
+
+        // Timer state: 'off' | 'armed' | 'running' | 'paused'
+        let timerState = 'off';
+        let timerRemainingMs = 0;
+        let lastTimerTickMs = 0;
+        let timerIntervalId = null;
 
         let presets = [];
         let activePresetId = '';
@@ -557,6 +633,26 @@
         let fpsTimestamps = [];
         let lastFpsUiUpdateMs = 0;
         let lastFrameEncodedMs = 0;
+
+        // --- Platform Support Detection ---
+        function isDisplayCaptureSupported() {
+            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+                || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent));
+            if (isMobile) {
+                return false;
+            }
+            if (!('showSaveFilePicker' in window)) {
+                return false;
+            }
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+                return false;
+            }
+            return true;
+        }
+
+        if (!isDisplayCaptureSupported()) {
+            els.mobileNotice.classList.remove('hidden');
+        }
 
         // --- Theme Toggle ---
         function applyTheme(isDark) {
@@ -654,6 +750,159 @@
             saveSettings();
         };
 
+        // --- Auto-Stop Timer ---
+        function clampTimerInputs() {
+            const h = Math.max(0, Math.min(99, parseInt($('timerH').value, 10) || 0));
+            const m = Math.max(0, Math.min(59, parseInt($('timerM').value, 10) || 0));
+            const s = Math.max(0, Math.min(59, parseInt($('timerS').value, 10) || 0));
+            $('timerH').value = h;
+            $('timerM').value = m;
+            $('timerS').value = s;
+        }
+
+        function getTimerInputMs() {
+            const h = Math.max(0, parseInt($('timerH').value, 10) || 0);
+            const m = Math.max(0, parseInt($('timerM').value, 10) || 0);
+            const s = Math.max(0, parseInt($('timerS').value, 10) || 0);
+            return ((h * 3600) + (m * 60) + s) * 1000;
+        }
+
+        function formatTimeMs(ms) {
+            return formatTime(Math.ceil(Math.max(0, ms) / 1000));
+        }
+
+        function syncTimerUI() {
+            const isActive = timerState !== 'off';
+            els.btnTimerApply.disabled = !isActive;
+            els.btnTimerCancel.disabled = !isActive;
+
+            els.btnTimerToggle.classList.remove('bg-blue-600', 'hover:bg-blue-700', 'bg-amber-500', 'hover:bg-amber-600', 'text-gray-900', 'text-white');
+
+            if (timerState === 'off') {
+                els.timerStatusBadge.textContent = 'Off';
+                els.timerStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400';
+                els.btnTimerToggle.textContent = 'Start Timer';
+                els.btnTimerToggle.classList.add('bg-blue-600', 'hover:bg-blue-700', 'text-white');
+            } else if (timerState === 'armed') {
+                els.timerStatusBadge.textContent = `Armed • ${formatTimeMs(timerRemainingMs)}`;
+                els.timerStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300';
+                els.btnTimerToggle.textContent = 'Stop Timer';
+                els.btnTimerToggle.classList.add('bg-amber-500', 'hover:bg-amber-600', 'text-gray-900');
+            } else if (timerState === 'running') {
+                els.timerStatusBadge.textContent = `Left: ${formatTimeMs(timerRemainingMs)}`;
+                els.timerStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-300';
+                els.btnTimerToggle.textContent = 'Stop Timer';
+                els.btnTimerToggle.classList.add('bg-amber-500', 'hover:bg-amber-600', 'text-gray-900');
+            } else if (timerState === 'paused') {
+                els.timerStatusBadge.textContent = `Paused • ${formatTimeMs(timerRemainingMs)}`;
+                els.timerStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300';
+                els.btnTimerToggle.textContent = 'Resume Timer';
+                els.btnTimerToggle.classList.add('bg-blue-600', 'hover:bg-blue-700', 'text-white');
+            }
+        }
+
+        function stepAutoStopTimer() {
+            if (appState !== 'recording' || timerState !== 'running') {
+                return;
+            }
+            const now = performance.now();
+            const dt = Math.max(0, now - lastTimerTickMs);
+            lastTimerTickMs = now;
+            timerRemainingMs = Math.max(0, timerRemainingMs - dt);
+            syncTimerUI();
+
+            if (timerRemainingMs <= 0) {
+                timerState = 'off';
+                syncTimerUI();
+                showNotification('Auto-stop timer finished! Finalizing recording...', 'info');
+                stopRecording();
+            }
+        }
+
+        function ensureTimerInterval() {
+            if (timerIntervalId) {
+                clearInterval(timerIntervalId);
+            }
+            timerIntervalId = setInterval(() => {
+                stepAutoStopTimer();
+            }, 250);
+        }
+
+        function stopTimerInterval() {
+            if (timerIntervalId) {
+                clearInterval(timerIntervalId);
+                timerIntervalId = null;
+            }
+        }
+
+        els.btnTimerToggle.onclick = () => {
+            if (timerState === 'off') {
+                const ms = getTimerInputMs();
+                if (ms <= 0) {
+                    showNotification('Set a timer duration above 00:00:00 first.', 'error');
+                    return;
+                }
+                timerRemainingMs = ms;
+                if (appState === 'recording') {
+                    timerState = 'running';
+                    lastTimerTickMs = performance.now();
+                    ensureTimerInterval();
+                } else {
+                    timerState = 'armed';
+                }
+            } else if (timerState === 'armed') {
+                timerState = 'off';
+                timerRemainingMs = 0;
+            } else if (timerState === 'running') {
+                stepAutoStopTimer();
+                if (timerState === 'running') {
+                    timerState = 'paused';
+                }
+            } else if (timerState === 'paused') {
+                if (appState === 'recording') {
+                    timerState = 'running';
+                    lastTimerTickMs = performance.now();
+                    ensureTimerInterval();
+                } else {
+                    timerState = 'armed';
+                }
+            }
+            syncTimerUI();
+        };
+
+        els.btnTimerApply.onclick = () => {
+            clampTimerInputs();
+            const ms = getTimerInputMs();
+            if (ms <= 0) {
+                showNotification('Timer duration must be greater than 0 seconds.', 'error');
+                return;
+            }
+            timerRemainingMs = ms;
+            if (timerState === 'running') {
+                lastTimerTickMs = performance.now();
+            }
+            syncTimerUI();
+            saveSettings();
+        };
+
+        els.btnTimerCancel.onclick = () => {
+            timerState = 'off';
+            timerRemainingMs = 0;
+            syncTimerUI();
+        };
+
+        ['timerH', 'timerM', 'timerS'].forEach((id) => {
+            $(id).addEventListener('change', () => {
+                clampTimerInputs();
+                if (timerState === 'armed') {
+                    timerRemainingMs = getTimerInputMs();
+                    syncTimerUI();
+                }
+                saveSettings();
+                renderPresetOptions();
+            });
+        });
+
         // --- Settings & Presets Persistence ---
         const saveEls = Array.from(document.querySelectorAll('[data-save]'));
         const defaultSettings = Object.fromEntries(
@@ -717,6 +966,10 @@
             $('sysVolVal').textContent = Math.round($('sysVol').value * 100) + '%';
             $('micVolVal').textContent = Math.round($('micVol').value * 100) + '%';
             syncMuteUI();
+            if (timerState === 'armed') {
+                timerRemainingMs = getTimerInputMs();
+            }
+            syncTimerUI();
             if (appState !== 'recording') {
                 updateRealFpsDisplay(0, +$('fps').value, true);
             }
@@ -945,6 +1198,38 @@
             } else if (e.key === 'Escape') {
                 e.preventDefault();
                 closePresetModal();
+            }
+        });
+
+        // --- Cancel Active Recording Confirmation Modal ---
+        function openCancelConfirmModal() {
+            const name = fileHandle?.name || 'the recording file';
+            const elapsed = els.elapsedText.textContent || '00:00:00';
+            els.cancelConfirmMessage.textContent = `This will stop recording (${elapsed} elapsed) and permanently delete "${name}". This cannot be undone.`;
+            els.cancelConfirmModal.classList.remove('pointer-events-none', 'opacity-0');
+            els.cancelConfirmContent.classList.remove('scale-95');
+            els.cancelConfirmContent.classList.add('scale-100');
+        }
+
+        function closeCancelConfirmModal() {
+            els.cancelConfirmModal.classList.add('pointer-events-none', 'opacity-0');
+            els.cancelConfirmContent.classList.remove('scale-100');
+            els.cancelConfirmContent.classList.add('scale-95');
+        }
+
+        els.btnKeepRecording.onclick = closeCancelConfirmModal;
+        els.btnConfirmDiscard.onclick = async () => {
+            closeCancelConfirmModal();
+            await abortActiveRecording();
+        };
+        els.cancelConfirmModal.addEventListener('click', (e) => {
+            if (e.target === els.cancelConfirmModal) {
+                closeCancelConfirmModal();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !els.cancelConfirmModal.classList.contains('pointer-events-none')) {
+                closeCancelConfirmModal();
             }
         });
 
@@ -1191,7 +1476,7 @@
                 audioTsSec += frames / sampleRate;
 
                 audioWriteQueue = audioWriteQueue.then(async () => {
-                    if (!audioSource || (appState !== 'recording' && appState !== 'paused' && appState !== 'stopping')) {
+                    if (!audioSource || appState !== 'recording') {
                         return;
                     }
                     const sample = new AudioSample({
@@ -1204,7 +1489,7 @@
                     try {
                         await audioSource.add(sample);
                     } catch (err) {
-                        if (!audioErrorNotified) {
+                        if (appState === 'recording' && !audioErrorNotified) {
                             audioErrorNotified = true;
                             showNotification('Audio encoding error: ' + err.message, 'error');
                         }
@@ -1354,7 +1639,6 @@
             const inPaused = appState === 'paused';
             const active = inRec || inPaused;
 
-            // Setup Recording <-> Cancel Recording button
             els.btnSetup.classList.remove('bg-blue-600', 'hover:bg-blue-700', 'bg-red-600', 'hover:bg-red-700');
             if (inIdle) {
                 els.btnSetup.textContent = 'Setup Recording';
@@ -1366,9 +1650,14 @@
                 els.btnSetup.title = 'Cancel preview, delete placeholder file, and unlock settings';
                 els.btnSetup.classList.add('bg-red-600', 'hover:bg-red-700');
                 els.btnSetup.disabled = false;
+            } else if (active) {
+                els.btnSetup.textContent = 'Cancel Recording';
+                els.btnSetup.title = 'Discard active recording and delete the file (asks confirmation)';
+                els.btnSetup.classList.add('bg-red-600', 'hover:bg-red-700');
+                els.btnSetup.disabled = false;
             } else {
                 els.btnSetup.textContent = 'Cancel Recording';
-                els.btnSetup.title = 'Use Stop & Save to finish recording';
+                els.btnSetup.title = 'Finalizing...';
                 els.btnSetup.classList.add('bg-red-600', 'hover:bg-red-700');
                 els.btnSetup.disabled = true;
             }
@@ -1392,7 +1681,6 @@
                 els.btnStartPause.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
             }
 
-            // Lock all encoding & framing settings once preview/recording is set up
             document.querySelectorAll('[data-lock-ready]').forEach((el) => {
                 el.disabled = !inIdle;
             });
@@ -1419,6 +1707,7 @@
             }
 
             updateBadge();
+            syncTimerUI();
         }
 
         function updateBadge() {
@@ -1559,6 +1848,38 @@
             };
         }
 
+        async function deleteHandleSafe(handle) {
+            if (!handle) {
+                return false;
+            }
+            try {
+                if (typeof handle.remove === 'function') {
+                    await handle.remove();
+                    return true;
+                }
+            } catch (err) {
+                console.warn('Could not delete file:', err);
+            }
+            return false;
+        }
+
+        async function abortPendingFile(reasonMsg) {
+            const targetName = pendingFileHandle?.name || fileHandle?.name || '';
+            await deleteHandleSafe(pendingFileHandle);
+            pendingFileHandle = null;
+            fileHandle = null;
+            els.fileLabel.textContent = 'Output file will be chosen during Setup Recording.';
+            els.actualResText.textContent = '';
+            els.elapsedText.textContent = '00:00:00';
+            els.bytesText.textContent = '0.0 MB';
+            els.logNote.textContent = 'Setup cancelled. Click Setup Recording to choose a save file and window.';
+            appState = 'idle';
+            syncControlStates();
+            if (reasonMsg) {
+                showNotification(targetName ? `${reasonMsg} ("${targetName}" removed)` : reasonMsg, 'info');
+            }
+        }
+
         async function cancelSetupRecording(customReason = '') {
             if (appState !== 'ready') {
                 return;
@@ -1570,17 +1891,12 @@
             await cleanupSession();
 
             const targetName = fileHandle?.name || '';
+            const deleted = await deleteHandleSafe(fileHandle);
             if (fileHandle) {
-                try {
-                    if (typeof fileHandle.remove === 'function') {
-                        await fileHandle.remove();
-                        showNotification(customReason || `Cancelled and deleted "${targetName}".`, 'info');
-                    } else {
-                        showNotification(`Cancelled setup. Please delete "${targetName}" manually if empty.`, 'info');
-                    }
-                } catch (err) {
-                    console.warn('Could not delete file:', err);
-                    showNotification(`Cancelled setup, but could not delete "${targetName}": ${err.message}`, 'error');
+                if (deleted) {
+                    showNotification(customReason || `Cancelled and deleted "${targetName}".`, 'info');
+                } else {
+                    showNotification(`Cancelled setup. Please delete "${targetName}" manually if empty.`, 'info');
                 }
             }
 
@@ -1599,17 +1915,84 @@
             syncControlStates();
         }
 
+        async function abortActiveRecording() {
+            if (!(appState === 'recording' || appState === 'paused')) {
+                return;
+            }
+            appState = 'stopping';
+            timerState = 'off';
+            timerRemainingMs = 0;
+            stopTimerInterval();
+            syncControlStates();
+            els.statusText.textContent = 'Discarding...';
+
+            if (worker) {
+                worker.postMessage({});
+                worker.terminate();
+                worker = null;
+            }
+            if (fpsWatchdogId) {
+                clearInterval(fpsWatchdogId);
+                fpsWatchdogId = null;
+            }
+
+            try {
+                await output?.cancel();
+            } catch (err) {
+                console.warn('Output cancel warning:', err);
+            }
+
+            try {
+                if (writableStream && !writableStream.locked) {
+                    await writableStream.abort();
+                }
+            } catch (err) {
+                console.warn('Writable abort warning:', err);
+            }
+
+            const targetName = fileHandle?.name || '';
+            const deleted = await deleteHandleSafe(fileHandle);
+
+            clearPreview();
+            await cleanupSession();
+
+            fileHandle = null;
+            pendingFileHandle = null;
+            isBlackout = false;
+            els.btnBlackout.textContent = 'Blackout Screen: OFF';
+            els.btnBlackout.className = 'sm:col-span-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-300 dark:border-gray-600 py-2.5 px-3 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+            els.fileLabel.textContent = 'Output file will be chosen during Setup Recording.';
+            els.actualResText.textContent = '';
+            els.elapsedText.textContent = '00:00:00';
+            els.bytesText.textContent = '0.0 MB';
+
+            if (deleted) {
+                showNotification(`Recording discarded and "${targetName}" deleted.`, 'info');
+                els.logNote.textContent = `Recording discarded and "${targetName}" deleted.`;
+            } else {
+                showNotification(`Recording cancelled. Please delete "${targetName}" manually if needed.`, 'info');
+                els.logNote.textContent = `Recording cancelled. Could not automatically remove "${targetName}".`;
+            }
+
+            appState = 'idle';
+            syncControlStates();
+        }
+
         // --- 1. Setup Recording / Cancel Recording ---
         els.btnSetup.onclick = async () => {
             if (appState === 'ready') {
                 await cancelSetupRecording();
                 return;
             }
+            if (appState === 'recording' || appState === 'paused') {
+                openCancelConfirmModal();
+                return;
+            }
             if (appState !== 'idle') {
                 return;
             }
-            if (!('showSaveFilePicker' in window)) {
-                showNotification('Your browser does not support File System Access. Use Chrome, Edge, or Brave.', 'error');
+            if (!isDisplayCaptureSupported()) {
+                showNotification('Screen recording is not supported on mobile browsers. Use desktop Chrome, Edge, or Brave.', 'error');
                 return;
             }
 
@@ -1630,21 +2013,14 @@
                 try {
                     newScreenStream = await navigator.mediaDevices.getDisplayMedia(getDisplayCaptureOptions(fps));
                 } catch (err) {
-                    if (err.name === 'AbortError') {
-                        try {
-                            if (typeof pendingFileHandle?.remove === 'function') {
-                                await pendingFileHandle.remove();
-                            }
-                        } catch {}
-                        pendingFileHandle = null;
-                        els.fileLabel.textContent = 'Output file will be chosen during Setup Recording.';
-                        return;
-                    }
-                    if (err.name === 'InvalidStateError' || err.name === 'NotAllowedError') {
+                    const msg = String(err?.message || '');
+                    const isActivationExpired = err.name === 'InvalidStateError' || /activation|gesture/i.test(msg);
+                    if (isActivationExpired) {
                         showNotification(`File "${pendingFileHandle.name}" chosen. Click Setup Recording again to select a window.`, 'info');
                         return;
                     }
-                    throw err;
+                    await abortPendingFile('Window selection cancelled.');
+                    return;
                 }
 
                 fileHandle = pendingFileHandle;
@@ -1672,13 +2048,14 @@
                 syncControlStates();
                 els.logNote.textContent = 'Preview active (settings locked). Click Start to begin recording, or Cancel Recording to change settings.';
             } catch (err) {
-                if (err.name !== 'AbortError') {
-                    console.error(err);
-                    showNotification('Setup failed: ' + err.message, 'error');
+                if (err.name === 'AbortError') {
+                    await abortPendingFile('');
+                    return;
                 }
+                console.error(err);
+                showNotification('Setup failed: ' + err.message, 'error');
                 await cleanupSession();
-                appState = 'idle';
-                syncControlStates();
+                await abortPendingFile('');
             }
         };
 
@@ -1687,6 +2064,7 @@
             if (appState === 'ready') {
                 await beginRecording();
             } else if (appState === 'recording') {
+                stepAutoStopTimer();
                 pauseStartMs = performance.now();
                 appState = 'paused';
                 fpsTimestamps = [];
@@ -1695,6 +2073,9 @@
                 totalPausedMs += (performance.now() - pauseStartMs);
                 fpsTimestamps = [];
                 lastFrameEncodedMs = performance.now();
+                if (timerState === 'running') {
+                    lastTimerTickMs = performance.now();
+                }
                 appState = 'recording';
                 syncControlStates();
             }
@@ -1792,6 +2173,23 @@
                 lastFrameEncodedMs = performance.now();
                 appState = 'recording';
 
+                if (timerState === 'armed') {
+                    timerState = 'running';
+                    lastTimerTickMs = performance.now();
+                    ensureTimerInterval();
+                } else if ($('timerAutoStart').checked && timerState === 'off') {
+                    const ms = getTimerInputMs();
+                    if (ms > 0) {
+                        timerRemainingMs = ms;
+                        timerState = 'running';
+                        lastTimerTickMs = performance.now();
+                        ensureTimerInterval();
+                    }
+                } else if (timerState === 'running') {
+                    lastTimerTickMs = performance.now();
+                    ensureTimerInterval();
+                }
+
                 try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
 
                 const workerBlob = new Blob([
@@ -1834,6 +2232,10 @@
                 drawFrameToCanvas(encodeCtx, encodeCanvas);
                 await videoSource.add(ts, 1 / fps);
 
+                if (appState !== 'recording') {
+                    return;
+                }
+
                 const now = performance.now();
                 lastFrameEncodedMs = now;
                 fpsTimestamps.push(now);
@@ -1841,8 +2243,12 @@
 
                 els.elapsedText.textContent = formatTime(ts);
                 els.bytesText.textContent = (bytesEncoded / (1024 * 1024)).toFixed(1) + ' MB';
+
+                stepAutoStopTimer();
             } catch (e) {
-                console.error('Video encode error:', e);
+                if (appState === 'recording') {
+                    console.error('Video encode error:', e);
+                }
             } finally {
                 videoBusy = false;
             }
@@ -1862,7 +2268,7 @@
                     els.logNote.textContent = `Switched window. Scaling into ${encodeCanvas.width}×${encodeCanvas.height} (${$('scaleMode').options[$('scaleMode').selectedIndex].text}).`;
                 }
             } catch (e) {
-                if (e.name !== 'AbortError') {
+                if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
                     showNotification('Could not switch window: ' + e.message, 'error');
                 }
             }
@@ -1889,7 +2295,11 @@
             if (!(appState === 'recording' || appState === 'paused')) {
                 return;
             }
+            closeCancelConfirmModal();
             appState = 'stopping';
+            timerState = 'off';
+            timerRemainingMs = 0;
+            stopTimerInterval();
             syncControlStates();
 
             if (worker) {
