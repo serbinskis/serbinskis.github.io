@@ -23,6 +23,8 @@ const MARKER_ENDING = [0x30, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x0
 
 const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
 const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
+const NASM_BASE = 'https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm';
+let nasmCtorPromise = null;
 
 // Application State
 const state = {
@@ -198,15 +200,88 @@ function downloadBlob(bytes, filename) {
 }
 
 // ---------------- Asset Loaders ----------------
+
+async function loadCreateNasm(base = NASM_BASE) {
+    if (nasmCtorPromise) return nasmCtorPromise;
+
+    nasmCtorPromise = (async () => {
+        let ctor = null;
+        try {
+            const mod = await import(`${base}/nasm.js`);
+            if (typeof mod.default === 'function') ctor = mod.default;
+            else if (typeof mod.createNasm === 'function') ctor = mod.createNasm;
+        } catch (_) {}
+
+        if (!ctor) {
+            await new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = `${base}/nasm.js`;
+                s.onload = resolve;
+                s.onerror = () => reject(new Error(`Failed to fetch ${base}/nasm.js`));
+                document.head.appendChild(s);
+            });
+            ctor = window.createNasm;
+        }
+
+        if (typeof ctor !== 'function') {
+            throw new Error(`Loaded ${base}/nasm.js, but createNasm() was not found.`);
+        }
+        return ctor;
+    })();
+
+    try {
+        return await nasmCtorPromise;
+    } catch (err) {
+        nasmCtorPromise = null;
+        throw err;
+    }
+}
+
+async function compileBootloaderAsm(asmText, imageBin = new Uint8Array(0)) {
+    const createNasm = await loadCreateNasm(NASM_BASE);
+    let stderr = '';
+    const nasm = await createNasm({
+        locateFile: (p) => `${NASM_BASE}/${p}`,
+        printErr: (t) => { stderr += `${t}\n`; }
+    });
+
+    nasm.FS.writeFile('/bootloader.asm', asmText);
+    nasm.FS.writeFile('/image.bin', imageBin);
+
+    let rc = 0;
+    try {
+        rc = nasm.callMain(['-f', 'bin', '-I', '/', '/bootloader.asm', '-o', '/CustomMBR.bin']);
+    } catch (e) {
+        if (e && typeof e.status === 'number') rc = e.status;
+        else throw e;
+    }
+
+    if (rc !== 0) {
+        throw new Error(stderr.trim() || `NASM exited with code ${rc}`);
+    }
+    return nasm.FS.readFile('/CustomMBR.bin');
+}
+
 async function loadMbrTemplate() {
     if (state.assetsCache.mbrTemplate) return state.assetsCache.mbrTemplate;
-    const res = await fetch('assets/CustomMBR.bin');
-    if (!res.ok) throw new Error(`Missing assets/CustomMBR.bin (HTTP ${res.status})`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
+
+    let res = await fetch('assets/bootloader.asm');
+    if (!res.ok) { res = await fetch('bootloader.asm'); }
+    if (!res.ok) { throw new Error(`Missing assets/bootloader.asm (HTTP ${res.status})`); }
+    const asmSource = await res.text();
+
+    // Assemble with an empty image.bin to extract the 512-byte MBR stub.
+    // This avoids `times 100 * SECTOR_SIZE - ($ - $$)` going negative on large Export MBR payloads,
+    // while buildMbrBytes() appends compressedMbr and patches file_size at 0x1FA.
+    const bytes = await compileBootloaderAsm(asmSource, new Uint8Array(0));
     if (bytes.length < MBR_SECTOR_SIZE) {
-        throw new Error(`assets/CustomMBR.bin must be at least 512 bytes (got ${bytes.length} bytes).`);
+        throw new Error(`Compiled bootloader.asm must be at least 512 bytes (got ${bytes.length} bytes).`);
     }
-    const stub = bytes.subarray(0, MBR_SECTOR_SIZE);
+    if (bytes[510] !== 0x55 || bytes[511] !== 0xAA) {
+        throw new Error('Compiled bootloader.asm is missing the 0xAA55 boot signature at offset 510.');
+    }
+
+    const stub = new Uint8Array(bytes.subarray(0, MBR_SECTOR_SIZE));
     state.assetsCache.mbrTemplate = stub;
     return stub;
 }

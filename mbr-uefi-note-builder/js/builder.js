@@ -4,7 +4,7 @@ const MAX_INPUT_BYTES = MAX_TEXT_LENGTH - 1; // Leave room for null terminator
 const MBR_SECTOR_SIZE = 512;
 
 // Offsets inside CustomMBR.bin (512-byte stub + 3000-byte text)
-const BIN_MBR_COLOR_OFFSET = 0x40; // 64 (0x7AF04 - 0x7AD44 = 448 = 512 - 64)
+const BIN_MBR_COLOR_OFFSET = 0x1FD; // 509 (512 - 3, right before 0x55AA at 0x1FE)
 
 // Offsets inside CustomMBR.exe
 const EXE_ENDING_ADDRESS = 0x75E94;
@@ -26,6 +26,8 @@ const EFI_TEXT_TO_COLOR_DELTA = EXE_UEFI_TEXT_ADDRESS - EXE_UEFI_COLOR_ADDRESS; 
 
 const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
 const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
+const NASM_BASE = 'https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm';
+let nasmCtorPromise = null;
 
 const DEFAULT_TEXT = [
     'Your computer has been trashed. Enjoy the view of a beautiful cat!',
@@ -335,16 +337,83 @@ function initColorPickers() {
 }
 
 // ---------------- Asset Loaders ----------------
+async function loadCreateNasm(base = NASM_BASE) {
+    if (nasmCtorPromise) return nasmCtorPromise;
+
+    nasmCtorPromise = (async () => {
+        let ctor = null;
+        try {
+            const mod = await import(`${base}/nasm.js`);
+            if (typeof mod.default === 'function') ctor = mod.default;
+            else if (typeof mod.createNasm === 'function') ctor = mod.createNasm;
+        } catch (_) {}
+
+        if (!ctor) {
+            await new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = `${base}/nasm.js`;
+                s.onload = resolve;
+                s.onerror = () => reject(new Error(`Failed to fetch ${base}/nasm.js`));
+                document.head.appendChild(s);
+            });
+            ctor = window.createNasm;
+        }
+
+        if (typeof ctor !== 'function') {
+            throw new Error(`Loaded ${base}/nasm.js, but createNasm() was not found.`);
+        }
+        return ctor;
+    })();
+
+    try {
+        return await nasmCtorPromise;
+    } catch (err) {
+        nasmCtorPromise = null;
+        throw err;
+    }
+}
+
+async function compileBootloaderAsm(asmText) {
+    const createNasm = await loadCreateNasm(NASM_BASE);
+    let stderr = '';
+    const nasm = await createNasm({
+        locateFile: (p) => `${NASM_BASE}/${p}`,
+        printErr: (t) => { stderr += `${t}\n`; }
+    });
+
+    nasm.FS.writeFile('/bootloader.asm', asmText);
+
+    let rc = 0;
+    try {
+        rc = nasm.callMain(['-f', 'bin', '-I', '/', '/bootloader.asm', '-o', '/CustomMBR.bin']);
+    } catch (e) {
+        if (e && typeof e.status === 'number') rc = e.status;
+        else throw e;
+    }
+
+    if (rc !== 0) {
+        throw new Error(stderr.trim() || `NASM exited with code ${rc}`);
+    }
+
+    return nasm.FS.readFile('/CustomMBR.bin');
+}
+
 async function loadMbrTemplate() {
     if (state.assetsCache.mbrTemplate) return state.assetsCache.mbrTemplate;
-    const res = await fetch('assets/CustomMBR.bin');
-    if (!res.ok) throw new Error(`Missing assets/CustomMBR.bin (HTTP ${res.status})`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.length !== MBR_SECTOR_SIZE) {
-        throw new Error(`assets/CustomMBR.bin must be exactly 512 bytes (got ${bytes.length} bytes).`);
-    }
-    state.assetsCache.mbrTemplate = bytes;
-    return bytes;
+
+    let res = await fetch('assets/bootloader.asm');
+    if (!res.ok) { res = await fetch('bootloader.asm'); }
+    if (!res.ok) { throw new Error(`Missing assets/bootloader.asm (HTTP ${res.status})`); }
+    const asmSource = await res.text();
+
+    // Compile with NASM-Wasm to extract the 512-byte MBR stub.
+    const bytes = await compileBootloaderAsm(asmSource, new Uint8Array(0));
+    if (bytes.length < MBR_SECTOR_SIZE) { throw new Error(`Compiled bootloader.asm must be at least 512 bytes (got ${bytes.length} bytes).`); }
+    if (bytes[510] !== 0x55 || bytes[511] !== 0xAA) { throw new Error('Compiled bootloader.asm is missing the 0xAA55 boot signature at offset 510.'); }
+
+    const stub = new Uint8Array(bytes.subarray(0, MBR_SECTOR_SIZE));
+    state.assetsCache.mbrTemplate = stub;
+    return stub;
 }
 
 async function loadEfiTemplate() {
