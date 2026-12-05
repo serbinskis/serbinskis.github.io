@@ -1,5 +1,5 @@
 // Constants from MBR_UEFI_Note_Builder.pas
-const MAX_TEXT_LENGTH = 3000;
+const MAX_TEXT_LENGTH = 3001;
 const MAX_INPUT_BYTES = MAX_TEXT_LENGTH - 1; // Leave room for null terminator
 const MBR_SECTOR_SIZE = 512;
 
