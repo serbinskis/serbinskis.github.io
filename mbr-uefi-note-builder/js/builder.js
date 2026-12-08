@@ -756,3 +756,4 @@ syncThemeIcons();
 initColorPickers();
 el.noteEditor.value = DEFAULT_TEXT;
 enforceEditorSanitization();
+buildExeBytes().catch((err) => console.warn('Preloading failed:', err));

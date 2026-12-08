@@ -860,5 +860,7 @@ el.qemuModal.addEventListener('click', (e) => {
 });
 
 // ---------------- Init ----------------
+
 syncThemeIcons();
 loadDefaultImage();
+buildExeBytes().catch((err) => console.warn('Preloading failed:', err));
