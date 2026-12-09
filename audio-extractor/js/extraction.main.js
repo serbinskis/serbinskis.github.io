@@ -117,6 +117,19 @@ window.setProgress = (percent, text = '') => {
     if (text) { window.els.progressText.innerText = text; }
 };
 
+window.formatFileSize = (bytes) => {
+    if (!bytes || bytes < 0) { return "0 B"; }
+    if (bytes < 1024) { return `${bytes} B`; }
+    const units = ['KB', 'MB', 'GB'];
+    let val = bytes / 1024;
+    let unitIdx = 0;
+    while (val >= 1024 && unitIdx < units.length - 1) {
+        val /= 1024;
+        unitIdx++;
+    }
+    return `${val.toFixed(val >= 100 ? 0 : val >= 10 ? 1 : 2)} ${units[unitIdx]}`;
+};
+
 // Web Audio Graph for live audible Fade In / Fade Out during preview (works on desktop & mobile/iOS)
 let previewAudioCtx = null;
 let previewSource = null;
@@ -1161,6 +1174,7 @@ window.startExtraction = () => {
             window.outputBlobUrl = URL.createObjectURL(blob);
 
             window.els.outputPlayer.src = window.outputBlobUrl;
+            window.els.btnDownload.innerText = `💾 Download MP3 (${window.formatFileSize(blob.size)})`;
             window.els.outputContainer.classList.remove('hidden');
             window.showNotification("Audio Extracted Successfully!", "success");
             window.els.btnExtract.click();
