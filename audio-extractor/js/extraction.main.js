@@ -124,10 +124,17 @@ let previewGainNode = null;
 
 const ensurePreviewAudioGraph = async () => {
     try {
+        if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+            try { navigator.audioSession.type = 'playback'; } catch {}
+        }
         if (!previewAudioCtx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (!AudioCtx) { return; }
-            previewAudioCtx = new AudioCtx();
+            try {
+                previewAudioCtx = new AudioCtx({ latencyHint: 'playback' });
+            } catch {
+                previewAudioCtx = new AudioCtx();
+            }
             previewSource = previewAudioCtx.createMediaElementSource(window.els.mediaPlayer);
             previewGainNode = previewAudioCtx.createGain();
             previewSource.connect(previewGainNode);
