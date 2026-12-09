@@ -35,45 +35,75 @@ export class FfmpegAdapter extends EventEmitter {
      * Extracts audio from the media file.
      * @param {number} start - Start time in seconds.
      * @param {number} end - End time in seconds.
+     * @param {Object} options - Export options ({ sampleRate, bitrate, fadeIn, fadeOut }).
      * @param {Function} progressCallback - Callback for extraction progress (0-100).
      * @returns {Promise<Uint8Array>} Extracted audio as MP3 bytes.
      */
-    async extractAudio(start, end, progressCallback = async () => {}) {
+    async extractAudio(start, end, options = {}, progressCallback = async () => {}) {
         if (!this.ffmpeg.loaded) { await this.initFfmpeg(); }
         await this.ffmpeg.createDir('/mnt');
         await this.ffmpeg.mount('WORKERFS', { files: [this.mediaData] }, '/mnt');
 
         const inputPath = `/mnt/${this.mediaData.name}`;
         const outName = `output.mp3`;
-        const duration = end - start;
+        const duration = Math.max(0.01, end - start);
 
-        // Listen to FFmpeg's internal chunk processing progress
-        this.ffmpeg.on('progress', ({ progress, time }) => {
-            // time is in microseconds. Calculate based on the total requested duration.
+        const onProgress = ({ progress, time }) => {
             const currentSecs = time / 1000000;
             let percent = (currentSecs / duration) * 100;
-            // Fallback to internal progress ratio if duration tracking acts up
             if (percent < 0 || isNaN(percent)) { percent = progress * 100; }
             progressCallback(Math.min(Math.max(percent, 0), 100));
-        });
+        };
 
-        // Fast-seek to start (-ss), set duration (-t), remove video (-vn), output MP3
-        await this.ffmpeg.exec([
+        // Listen to FFmpeg's internal chunk processing progress
+        this.ffmpeg.on('progress', onProgress);
+
+        const args = [
             '-ss', start.toString(),
             '-t', duration.toString(),
             '-i', inputPath,
             '-vn',              // Drop video stream
-            '-acodec', 'libmp3lame', // Encode to MP3
-            '-q:a', '1',        // High quality VBR (0: ~245 kbps, 1: ~225 kbps, 2: ~190 kbps)
-            outName
-        ]);
+            '-acodec', 'libmp3lame'
+        ];
+
+        // Optional sample rate (Hz)
+        if (options.sampleRate && options.sampleRate !== 'auto') {
+            args.push('-ar', String(options.sampleRate));
+        }
+
+        // Bitrate (kbps) or high quality VBR
+        if (options.bitrate && options.bitrate !== 'vbr') {
+            args.push('-b:a', `${options.bitrate}k`);
+        } else {
+            args.push('-q:a', '1');
+        }
+
+        // Optional Fade In / Fade Out audio filters
+        const fadeIn = Math.min(Math.max(0, parseFloat(options.fadeIn) || 0), duration);
+        const fadeOut = Math.min(Math.max(0, parseFloat(options.fadeOut) || 0), duration);
+        const filters = [];
+
+        if (fadeIn > 0) {
+            filters.push(`afade=t=in:st=0:d=${fadeIn}`);
+        }
+        if (fadeOut > 0) {
+            const fadeOutStart = Math.max(0, duration - fadeOut);
+            filters.push(`afade=t=out:st=${fadeOutStart}:d=${fadeOut}`);
+        }
+        if (filters.length > 0) {
+            args.push('-af', filters.join(','));
+        }
+
+        args.push(outName);
+
+        await this.ffmpeg.exec(args);
 
         const rawData = await this.ffmpeg.readFile(outName);
         await this.ffmpeg.deleteFile(outName);
         await this.ffmpeg.unmount('/mnt');
 
         // Remove listener to prevent memory leaks in multiple runs
-        this.ffmpeg.off('progress');
+        this.ffmpeg.off('progress', onProgress);
 
         return rawData;
     }

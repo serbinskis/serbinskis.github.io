@@ -14,6 +14,21 @@
     </script>
 
     <style>
+        .dark {
+            color-scheme: dark;
+        }
+
+        /* Hide default browser number spinner arrows */
+        input[type=number].no-spinner::-webkit-inner-spin-button,
+        input[type=number].no-spinner::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number].no-spinner {
+            -moz-appearance: textfield;
+            appearance: textfield;
+        }
+
         /* Custom Audio/Video Slider */
         input[type=range].audio-slider {
             appearance: none;
@@ -60,7 +75,7 @@
         .toast { animation: slideDown 0.3s ease-out forwards; pointer-events: auto; }
     </style>
 </head>
-<body class="bg-gray-100 dark:bg-gray-900 transition-colors duration-300 font-sans flex flex-col h-[100dvh] text-gray-800 dark:text-gray-200">
+<body class="bg-gray-100 dark:bg-gray-900 transition-colors duration-300 font-sans flex flex-col min-h-[100dvh] text-gray-800 dark:text-gray-200">
     <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-[100] flex flex-col gap-2 w-full max-w-md px-4 pointer-events-none"></div>
 
     <header class="select-none flex-shrink-0 bg-white dark:bg-gray-800 shadow-sm transition-colors duration-300">
@@ -85,24 +100,44 @@
         <!-- Controls Card -->
         <div id="controls-card" class="flex-shrink-0 bg-white dark:bg-gray-800 p-4 rounded-lg shadow-md transition-all duration-300 flex flex-col gap-4">
 
-        <button id="btn-file" class="w-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg py-5 px-4 font-medium transition-all duration-200 flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-            <span class="text-base font-semibold">📁 Choose a media file or drag &amp; drop it here</span>
-            <span class="text-xs text-gray-500 dark:text-gray-400">Supports audio &amp; video formats (MP4, MKV, MP3, WAV, etc.)</span>
-        </button>
-        <input type="file" id="file-input" accept="audio/*,video/*" class="hidden">
+            <button id="btn-file" class="w-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg py-5 px-4 font-medium transition-all duration-200 flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                <span class="text-base font-semibold">📁 Choose a media file or drag &amp; drop it here</span>
+                <span class="text-xs text-gray-500 dark:text-gray-400">Supports audio &amp; video formats (MP4, MKV, MP3, WAV, etc.)</span>
+            </button>
+            <input type="file" id="file-input" accept="audio/*,video/*" class="hidden">
 
-            <!-- Native Media Player for Previewing File -->
+            <!-- Native Media Player / Audio Waveform Visualizer for Previewing File -->
             <div id="media-wrapper" class="hidden flex flex-col gap-2">
                 <video id="media-player" class="w-full max-h-64 rounded-lg bg-black shadow-inner"></video>
-                <div class="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-2 px-3 flex items-center gap-3">
+                <div id="visualizer-container" class="hidden relative w-full h-32 sm:h-40 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden select-none touch-none cursor-pointer shadow-inner">
+                    <canvas id="audio-visualizer" class="w-full h-full block touch-none"></canvas>
+                    <div id="visualizer-zoom-controls" class="absolute top-1.5 right-1.5 flex items-center gap-1 bg-white/85 dark:bg-gray-900/85 backdrop-blur-sm border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 shadow-sm">
+                        <button type="button" id="btn-zoom-out" class="w-5 h-5 flex items-center justify-center rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-xs font-bold leading-none" title="Zoom Out">-</button>
+                        <button type="button" id="btn-zoom-reset" class="px-1 h-5 flex items-center justify-center rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-[11px] font-mono leading-none" title="Reset Zoom">1.0x</button>
+                        <button type="button" id="btn-zoom-in" class="w-5 h-5 flex items-center justify-center rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-xs font-bold leading-none" title="Zoom In">+</button>
+                    </div>
+                </div>
+                <div id="visualizer-pan-wrapper" class="hidden px-1 flex items-center gap-2">
+                    <span class="text-[11px] font-mono text-gray-500 dark:text-gray-400 shrink-0">PAN</span>
+                    <input type="range" id="visualizer-pan" min="0" max="0" step="0.001" value="0" class="audio-slider flex-grow" title="Pan zoomed waveform">
+                </div>
+                <div class="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-2 px-3 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
                     <button type="button" id="btn-media-play" class="w-6 h-6 flex-shrink-0 flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white rounded-full transition-colors">
                         <svg id="icon-media-play" class="w-3 h-3 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                         <svg id="icon-media-pause" class="w-3 h-3 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
                     </button>
                     <span id="media-time-cur" class="text-xs font-mono text-blue-600 dark:text-blue-400">00:00:00.000</span>
-                    <input type="range" id="media-seek" value="0" min="0" max="100" step="0.001" class="audio-slider flex-grow">
+                    <input type="range" id="media-seek" value="0" min="0" max="100" step="0.001" class="audio-slider flex-grow min-w-[80px]">
                     <span id="media-time-tot" class="text-xs font-mono text-gray-500 dark:text-gray-400">00:00:00.000</span>
-                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                    <div class="flex items-center gap-1.5 flex-shrink-0 ml-auto">
+                        <button type="button" id="btn-media-loop" aria-pressed="false" class="p-1 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors" title="Loop selected range (preview only)">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M17 1l4 4-4 4"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 11V9a4 4 0 014-4h14"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 23l-4-4 4-4"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 13v2a4 4 0 01-4 4H3"/>
+                            </svg>
+                        </button>
                         <button type="button" id="btn-media-mute" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 p-1" title="Mute / Unmute">
                             <svg id="icon-media-vol" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /></svg>
                             <svg id="icon-media-muted" class="w-4 h-4 hidden text-red-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /><path stroke-linecap="round" stroke-linejoin="round" d="M17 14l4-4m0 0l-4-4m4 4H15" /></svg>
@@ -133,6 +168,44 @@
                 </div>
             </div>
 
+            <!-- Export Quality & Fade Options -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="flex flex-col gap-1 bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <label for="sample-rate" class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Sample Rate</label>
+                    <select id="sample-rate" class="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-2 text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                        <option value="auto">Original (Auto)</option>
+                        <option value="48000">48000 Hz</option>
+                        <option value="44100">44100 Hz</option>
+                        <option value="32000">32000 Hz</option>
+                        <option value="22050">22050 Hz</option>
+                        <option value="16000">16000 Hz</option>
+                    </select>
+                </div>
+
+                <div class="flex flex-col gap-1 bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <label for="bitrate" class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Bitrate</label>
+                    <select id="bitrate" class="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-2 text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50">
+                        <option value="vbr">VBR High (~225 kbps)</option>
+                        <option value="320">320 kbps</option>
+                        <option value="256">256 kbps</option>
+                        <option value="192">192 kbps</option>
+                        <option value="128">128 kbps</option>
+                        <option value="96">96 kbps</option>
+                        <option value="64">64 kbps</option>
+                    </select>
+                </div>
+
+                <div class="flex flex-col gap-1 bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <label for="fade-in" class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Fade In (s)</label>
+                    <input type="number" id="fade-in" inputmode="decimal" min="0" step="0.1" value="0" class="no-spinner w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-2 text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 font-mono">
+                </div>
+
+                <div class="flex flex-col gap-1 bg-gray-50 dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <label for="fade-out" class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Fade Out (s)</label>
+                    <input type="number" id="fade-out" inputmode="decimal" min="0" step="0.1" value="0" class="no-spinner w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-2 text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50 font-mono">
+                </div>
+            </div>
+
             <!-- Progress Bar -->
             <div id="progress-container" class="hidden flex flex-col gap-1">
                 <div class="flex justify-between text-sm items-end">
@@ -154,15 +227,15 @@
         <!-- Extraction Output Card -->
         <div id="output-container" class="hidden bg-white dark:bg-gray-800 p-4 rounded-lg shadow-md transition-colors duration-300 flex flex-col gap-3">
             <h2 class="text-lg font-bold">Extracted Audio Output</h2>
-            <div class="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-2 px-3 flex items-center gap-3">
+            <div class="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-2 px-3 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
                 <button type="button" id="btn-out-play" class="w-6 h-6 flex-shrink-0 flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white rounded-full transition-colors">
                     <svg id="icon-out-play" class="w-3 h-3 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                     <svg id="icon-out-pause" class="w-3 h-3 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
                 </button>
                 <span id="out-time-cur" class="text-xs font-mono text-blue-600 dark:text-blue-400">00:00:00.000</span>
-                <input type="range" id="out-seek" value="0" min="0" max="100" step="0.001" class="audio-slider flex-grow">
+                <input type="range" id="out-seek" value="0" min="0" max="100" step="0.001" class="audio-slider flex-grow min-w-[80px]">
                 <span id="out-time-tot" class="text-xs font-mono text-gray-500 dark:text-gray-400">00:00:00.000</span>
-                <div class="flex items-center gap-1.5 flex-shrink-0">
+                <div class="flex items-center gap-1.5 flex-shrink-0 ml-auto">
                     <button type="button" id="btn-out-mute" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 p-1" title="Mute / Unmute">
                         <svg id="icon-out-vol" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /></svg>
                         <svg id="icon-out-muted" class="w-4 h-4 hidden text-red-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /><path stroke-linecap="round" stroke-linejoin="round" d="M17 14l4-4m0 0l-4-4m4 4H15" /></svg>

@@ -1,8 +1,8 @@
 import { FfmpegAdapter } from './extraction.ffmpeg.js';
 
 self.onmessage = async (e) => {
-    let { mediaData, startTime, endTime } = e.data;
-    console.log(`Worker -> start: ${startTime}s, end: ${endTime}s`);
+    let { mediaData, startTime, endTime, options } = e.data;
+    console.log(`Worker -> start: ${startTime}s, end: ${endTime}s`, options);
 
     try {
         const extractor = new FfmpegAdapter(mediaData);
@@ -12,7 +12,7 @@ self.onmessage = async (e) => {
 
         self.postMessage({ type: 'bar', msg: 'Extracting audio stream...', progress: 0 });
 
-        const audioBytes = await extractor.extractAudio(startTime, endTime, (percent) => {
+        const audioBytes = await extractor.extractAudio(startTime, endTime, options, (percent) => {
             self.postMessage({ type: 'bar', msg: `Extracting: ${percent.toFixed(1)}%`, progress: percent });
         });
 
