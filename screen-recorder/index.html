@@ -81,9 +81,9 @@
 
     <main class="container mx-auto max-w-5xl p-4 flex-grow grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
 
-        <!-- Mobile Unsupported Notice -->
-        <div id="mobileNotice" class="hidden lg:col-span-12 bg-amber-100 dark:bg-amber-900/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 px-4 py-3 rounded-lg text-sm">
-            <strong>Desktop Browser Required:</strong> Mobile browsers (Android &amp; iOS) do not support web screen capture. Please open this page on desktop Chrome, Edge, or Brave.
+        <!-- Unsupported Notice -->
+        <div id="unsupportedNotice" class="hidden lg:col-span-12 bg-amber-100 dark:bg-amber-900/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 px-4 py-3 rounded-lg text-sm">
+            <strong>Another Browser Required:</strong> This browser does not support web screen capture or file system access. Please open this page on desktop Chromium based browsers with File System Access API and MediaDevices API support.
         </div>
 
         <!-- LEFT: PRESETS, SETTINGS & AUDIO MIXER -->
@@ -515,7 +515,7 @@
             themeToggle: $('theme-toggle'),
             lightIcon: $('theme-icon-light'),
             darkIcon: $('theme-icon-dark'),
-            mobileNotice: $('mobileNotice'),
+            unsupportedNotice: $('unsupportedNotice'),
             screenVideo: $('screenVideo'),
             previewCanvas: $('previewCanvas'),
             previewBadge: $('previewBadge'),
@@ -651,7 +651,7 @@
         }
 
         if (!isDisplayCaptureSupported()) {
-            els.mobileNotice.classList.remove('hidden');
+            els.unsupportedNotice.classList.remove('hidden');
         }
 
         // --- Theme Toggle ---
