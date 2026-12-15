@@ -1,30 +1,24 @@
 import {
     DEFAULT_IMAGE_WIDTH,
     DEFAULT_IMAGE_HEIGHT,
-    MAXIMUM_MBR_SIZE,
     MBR_SECTOR_SIZE,
     convertImageDataToBin,
     compressBin,
     build24BitBmp
 } from './image2bin.js';
 
-// Patch offsets & hex signatures
-const MBR_FILE_SIZE_OFFSET = 506; // 0x1FA (4-byte uint32 right before 0xAA55)
+// Constants, patch offsets & hex signatures
 const EXE_MAX_MBR_SIZE = 65536;   // MBRCode: array[0..65535] (64 KB)
 const EXE_MAX_MBR_PAYLOAD = EXE_MAX_MBR_SIZE - MBR_SECTOR_SIZE; // 65,024 bytes
-const EXE_MAX_UEFI_SIZE = 262144; // UEFICode: array[0..262143] (256 KB)
-
-const MARKER_MBR = [0x31, 0x32, 0x33, 0x34, 0x35, 0x00, 0x00, 0x00, 0x00]; // Hex: 313233343500000000
-const MARKER_UEFI = [0x35, 0x34, 0x33, 0x32, 0x31, 0x00, 0x00, 0x00, 0x00]; // Hex: 353433323100000000
 const MARKER_UEFI_FULL = [0x42, 0x4D, 0x36, 0xEE, 0x02, 0x00]; // Hex: 424D36EE0200 (BM6EE + 2-byte little-endian size of UEFI BMP payload)
 const MARKER_UEFI_SHORT = [0x42, 0x4D, 0x36, 0xEE]; // Hex: 424D36EE
-// Hex: 30000000FFFFFFFF0100000031000000FFFFFFFF0100000032000000FFFFFFFF0100000033
-const MARKER_ENDING = [0x30, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x31, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x33];
 
 const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
 const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
 const NASM_BASE = 'https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm';
+const RES_EDIT = 'https://cdn.jsdelivr.net/npm/resedit@1.7.2/+esm';
 let nasmCtorPromise = null;
+let _tccReady = null;
 
 // Application State
 const state = {
@@ -210,7 +204,7 @@ async function loadCreateNasm(base = NASM_BASE) {
             const mod = await import(`${base}/nasm.js`);
             if (typeof mod.default === 'function') ctor = mod.default;
             else if (typeof mod.createNasm === 'function') ctor = mod.createNasm;
-        } catch (_) {}
+        } catch (_) { }
 
         if (!ctor) {
             await new Promise((resolve, reject) => {
@@ -262,8 +256,9 @@ async function compileBootloaderAsm(asmText, imageBin = new Uint8Array(0)) {
     return nasm.FS.readFile('/CustomMBR.bin');
 }
 
-async function loadMbrTemplate() {
-    if (state.assetsCache.mbrTemplate) return state.assetsCache.mbrTemplate;
+async function loadMbrTemplate(imageBin = new Uint8Array(0)) {
+    // In case if imageBin is empty, we can cache the MBR template to avoid re-compiling bootloader multiple times
+    if (state.assetsCache.mbrTemplate && (imageBin.length == 0)) { return state.assetsCache.mbrTemplate; }
 
     let res = await fetch('assets/bootloader.asm');
     if (!res.ok) { res = await fetch('bootloader.asm'); }
@@ -273,21 +268,17 @@ async function loadMbrTemplate() {
     // Assemble with an empty image.bin to extract the 512-byte MBR stub.
     // This avoids `times 100 * SECTOR_SIZE - ($ - $$)` going negative on large Export MBR payloads,
     // while buildMbrBytes() appends compressedMbr and patches file_size at 0x1FA.
-    const bytes = await compileBootloaderAsm(asmSource, new Uint8Array(0));
-    if (bytes.length < MBR_SECTOR_SIZE) {
-        throw new Error(`Compiled bootloader.asm must be at least 512 bytes (got ${bytes.length} bytes).`);
-    }
-    if (bytes[510] !== 0x55 || bytes[511] !== 0xAA) {
-        throw new Error('Compiled bootloader.asm is missing the 0xAA55 boot signature at offset 510.');
-    }
+    const bytes = await compileBootloaderAsm(asmSource, imageBin);
+    if (bytes.length < MBR_SECTOR_SIZE) { throw new Error(`Compiled bootloader.asm must be at least 512 bytes (got ${bytes.length} bytes).`); }
+    if (bytes[510] !== 0x55 || bytes[511] !== 0xAA) { throw new Error('Compiled bootloader.asm is missing the 0xAA55 boot signature at offset 510.'); }
 
     const stub = new Uint8Array(bytes.subarray(0, MBR_SECTOR_SIZE));
     state.assetsCache.mbrTemplate = stub;
-    return stub;
+    return imageBin.length == 0 ? stub : bytes;
 }
 
 async function loadEfiTemplate() {
-    if (state.assetsCache.efiTemplate) return state.assetsCache.efiTemplate;
+    if (state.assetsCache.efiTemplate) { return state.assetsCache.efiTemplate; }
     const res = await fetch('assets/bootx64.efi');
     if (!res.ok) throw new Error(`Missing assets/bootx64.efi (HTTP ${res.status})`);
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -295,25 +286,60 @@ async function loadEfiTemplate() {
     return bytes;
 }
 
+async function compileExe(cCode, flags = ['-luser32', '-lshell32', '-ladvapi32', '-Wl,-subsystem=gui']) {
+    if (!_tccReady) {
+        _tccReady = (async () => {
+            const loadJs = new Promise((resolve, reject) => {
+                if (typeof createTcc === 'function') { return resolve(); }
+                const s = document.createElement('script');
+                s.src = 'assets/tcc/tcc.js';
+                s.onload = resolve;
+                s.onerror = () => reject(new Error('Failed to load assets/tcc/tcc.js'));
+                document.head.appendChild(s);
+            });
+
+            const loadWasm = (async () => {
+                const res = await fetch('assets/tcc/tcc.wasm.gz');
+                if (!res.ok) throw new Error(`Failed to load assets/tcc/tcc.wasm.gz (${res.status})`);
+                const buf = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+                return WebAssembly.compile(buf);
+            })();
+
+            const [, wasmModule] = await Promise.all([loadJs, loadWasm]);
+            return wasmModule;
+        })().catch((err) => {
+            _tccReady = null;
+            throw err;
+        });
+    }
+
+    const wasmModule = await _tccReady;
+    let log = '';
+
+    const tcc = await createTcc({
+        instantiateWasm: (imports, successCallback) => {
+            WebAssembly.instantiate(wasmModule, imports).then((instance) => {
+                successCallback(instance, wasmModule);
+            });
+            return {};
+        },
+        print: (txt) => { log += txt + '\n'; },
+        printErr: (txt) => { log += txt + '\n'; }
+    });
+
+    tcc.FS.writeFile('/main.c', cCode);
+
+    const exitCode = tcc.callMain(['-B/tcc', '/main.c', ...flags, '-o', '/app.exe']);
+    if (exitCode !== 0) { throw new Error(log || `Compile failed with exit code ${exitCode}`); }
+    if (log) { console.log('TCC compile log:\n', log); }
+    return tcc.FS.readFile('/app.exe');
+}
+
 async function loadExeTemplate() {
-    if (state.assetsCache.exeTemplate) return state.assetsCache.exeTemplate;
-    const res = await fetch('assets/CustomMBR.exe.zip');
-    if (!res.ok) throw new Error(`Missing assets/CustomMBR.exe.zip (HTTP ${res.status})`);
-    const zipBytes = await res.arrayBuffer();
-
-    if (typeof JSZip === 'undefined') {
-        throw new Error('JSZip failed to load from CDN.');
-    }
-    const zip = await JSZip.loadAsync(zipBytes);
-    const exeEntry =
-        zip.file('CustomMBR.exe') ||
-        Object.values(zip.files).find((f) => !f.dir && f.name.toLowerCase().endsWith('.exe'));
-
-    if (!exeEntry) {
-        throw new Error('No .exe file found inside assets/CustomMBR.exe.zip.');
-    }
-
-    const bytes = await exeEntry.async('uint8array');
+    if (state.assetsCache.exeTemplate) { return state.assetsCache.exeTemplate; }
+    const res = await fetch('assets/CustomMBR.c');
+    if (!res.ok) throw new Error(`Missing assets/CustomMBR.c (HTTP ${res.status})`);
+    const bytes = await compileExe(await res.text());
     state.assetsCache.exeTemplate = bytes;
     return bytes;
 }
@@ -596,43 +622,29 @@ el.btnClearIcon.addEventListener('click', () => {
 
 // ---------------- Builders ----------------
 async function buildMbrBytes() {
-    if (!state.compressedMbr) {
-        throw new Error('No compressed image data.');
-    }
+    if (!state.compressedMbr) { throw new Error('No compressed image data.'); }
 
     // Pad to at least MAXIMUM_MBR_SIZE, or next 512-byte sector if > MAXIMUM_MBR_SIZE
-    const mbrStub = await loadMbrTemplate();
-    const totalSize = Math.max(MAXIMUM_MBR_SIZE, Math.ceil((MBR_SECTOR_SIZE + state.compressedMbr.length) / MBR_SECTOR_SIZE) * MBR_SECTOR_SIZE);
+    const mbrStub = await loadMbrTemplate(state.compressedMbr);
+    const totalSize = Math.ceil((MBR_SECTOR_SIZE + state.compressedMbr.length) / MBR_SECTOR_SIZE) * MBR_SECTOR_SIZE;
 
     const out = new Uint8Array(totalSize);
-    out.set(mbrStub, 0);
+    out.set(mbrStub.slice(0, MBR_SECTOR_SIZE), 0);
     out.set(state.compressedMbr, MBR_SECTOR_SIZE);
-
-    // Patch 32-bit little-endian file_size at offset 506 (0x1FA)
-    const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-    view.setUint32(MBR_FILE_SIZE_OFFSET, state.compressedMbr.length, true);
 
     return out;
 }
 
 async function buildUefiBytes() {
-    if (!state.uefiBmp) {
-        throw new Error('No image loaded.');
-    }
+    if (!state.uefiBmp) { throw new Error('No image loaded.'); }
 
     const efiTemplate = await loadEfiTemplate();
     const out = new Uint8Array(efiTemplate);
 
     let bmpOffset = indexOfBytes(out, MARKER_UEFI_FULL);
-    if (bmpOffset === -1) {
-        bmpOffset = indexOfBytes(out, MARKER_UEFI_SHORT);
-    }
-    if (bmpOffset === -1) {
-        throw new Error('Could not locate BMP signature (42 4D 36 EE) inside assets/bootx64.efi.');
-    }
-    if (bmpOffset + state.uefiBmp.length > out.length) {
-        throw new Error('Patched BMP exceeds bootx64.efi bounds.');
-    }
+    if (bmpOffset === -1) { bmpOffset = indexOfBytes(out, MARKER_UEFI_SHORT); }
+    if (bmpOffset === -1) { throw new Error('Could not locate BMP signature (42 4D 36 EE) inside assets/bootx64.efi.'); }
+    if (bmpOffset + state.uefiBmp.length > out.length) { throw new Error('Patched BMP exceeds bootx64.efi bounds.'); }
 
     out.set(state.uefiBmp, bmpOffset);
     return out;
@@ -641,78 +653,39 @@ async function buildUefiBytes() {
 async function buildExeBytes() {
     const mbrBytes = await buildMbrBytes();
     const uefiBytes = await buildUefiBytes();
-
-    if (mbrBytes.length > EXE_MAX_MBR_SIZE) {
-        throw new Error(`MBR image (${mbrBytes.length} B) exceeds 64 KB slot in executable.`);
-    }
-
-    if (uefiBytes.length > EXE_MAX_UEFI_SIZE) {
-        throw new Error(`UEFI image (${uefiBytes.length} B) exceeds 256 KB slot in executable.`);
-    }
-
     const exeTemplate = await loadExeTemplate();
-    let out = new Uint8Array(exeTemplate);
 
-    const mbrAddr = indexOfBytes(out, MARKER_MBR);
-    if (mbrAddr === -1) {
-        throw new Error('Could not locate MBR marker (313233343500000000) in executable.');
-    }
+    const mod = await import(RES_EDIT);
+    const ResEdit = mod.NtExecutable ? mod : mod.default;
+    const exe = ResEdit.NtExecutable.from(new Uint8Array(exeTemplate));
+    const res = ResEdit.NtExecutableResource.from(exe);
 
-    const uefiAddr = indexOfBytes(out, MARKER_UEFI);
-    if (uefiAddr === -1) {
-        throw new Error('Could not locate UEFI marker (353433323100000000) in executable.');
-    }
+    // Add resources for MBR, UEFI, and ending text
+    res.entries.push({ type: 10, id: "BOOTLOADER.IMG", lang: 1033, codepage: 0,  bin: mbrBytes.buffer.slice(mbrBytes.byteOffset, mbrBytes.byteOffset + mbrBytes.byteLength)});
+    res.entries.push({ type: 10, id: "BOOTX64.EFI", lang: 1033, codepage: 0,  bin: uefiBytes.buffer.slice(uefiBytes.byteOffset, uefiBytes.byteOffset + uefiBytes.byteLength)});
+    res.entries.push({ type: 10, id: "ENDING", lang: 1033, codepage: 65001, bin: new TextEncoder().encode(el.endingSelect.selectedOptions[0].text.trim().toUpperCase()) });
 
-    const endingAddr = indexOfBytes(out, MARKER_ENDING);
-    if (endingAddr === -1) {
-        throw new Error('Could not locate ending marker in executable.');
-    }
-
-    if (mbrAddr + mbrBytes.length > out.length) {
-        throw new Error('MBRCode slot out of bounds in executable.');
-    }
-    if (uefiAddr + uefiBytes.length > out.length) {
-        throw new Error('UEFICode slot out of bounds in executable.');
-    }
-
-    out.set(mbrBytes, mbrAddr);
-    out.set(uefiBytes, uefiAddr);
-    out[endingAddr] = el.endingSelect.value.charCodeAt(0);
-
+    // Apply custom icon
     if (state.customIconBytes) {
         showToast('Applying custom icon to EXE...', 'info');
-        const mod = await import('https://cdn.jsdelivr.net/npm/resedit@1.7.2/+esm');
-        const ResEdit = mod.NtExecutable ? mod : mod.default;
-
-        const exe = ResEdit.NtExecutable.from(out);
-        const res = ResEdit.NtExecutableResource.from(exe);
         const iconFile = ResEdit.Data.IconFile.from(state.customIconBytes);
         const iconDataList = iconFile.icons.map((item) => item.data);
 
         const groups = ResEdit.Resource.IconGroupEntry.fromEntries(res.entries);
         if (groups.length > 0) {
             for (const g of groups) {
-                ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
-                    res.entries,
-                    g.id,
-                    g.lang,
-                    iconDataList
-                );
+                ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, g.id, g.lang, iconDataList);
             }
         } else {
-            ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
-                res.entries,
-                1,
-                1033,
-                iconDataList
-            );
+            ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, iconDataList);
         }
-
-        res.outputResource(exe);
-        out = new Uint8Array(exe.generate());
     }
 
-    return out;
+    // Write resources into executable
+    res.outputResource(exe);
+
+    // Generate final EXE bytes
+    return new Uint8Array(exe.generate());
 }
 
 // ---------------- Export Flow (with Educational Warning Modal) ----------------
@@ -749,7 +722,7 @@ el.warningModal.addEventListener('click', (e) => {
 el.btnConfirmExport.addEventListener('click', async () => {
     const type = state.pendingExportType;
     closeModal(el.warningModal, el.warningModalContent);
-    if (!type) return;
+    if (!type) { return; }
 
     try {
         if (type === 'mbr') {
@@ -784,7 +757,7 @@ function stopQemu() {
         try {
             state.emulator.stop();
             state.emulator.destroy();
-        } catch (_) {}
+        } catch (_) { }
         state.emulator = null;
     }
 }

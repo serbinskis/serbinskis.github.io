@@ -3,18 +3,8 @@ const MAX_TEXT_LENGTH = 3001;
 const MAX_INPUT_BYTES = MAX_TEXT_LENGTH - 1; // Leave room for null terminator
 const MBR_SECTOR_SIZE = 512;
 
-// Patch offsets & hex signatures
-const BIN_MBR_COLOR_OFFSET = 0x1FD; // 509 (512 - 3, right before 0x55AA at 0x1FE)
-const EXE_MAX_MBR_SIZE = 65536;   // MBRCode: array[0..65535] (64 KB)
-const EXE_MAX_MBR_PAYLOAD = EXE_MAX_MBR_SIZE - MBR_SECTOR_SIZE; // 65,024 bytes
-const EXE_MAX_UEFI_SIZE = 262144; // UEFICode: array[0..262143] (256 KB)
-
-const MARKER_MBR = [0x31, 0x32, 0x33, 0x34, 0x35, 0x00, 0x00, 0x00, 0x00]; // Hex: 313233343500000000
-const MARKER_UEFI = [0x35, 0x34, 0x33, 0x32, 0x31, 0x00, 0x00, 0x00, 0x00]; // Hex: 353433323100000000
-// Hex: 30000000FFFFFFFF0100000031000000FFFFFFFF0100000032000000FFFFFFFF0100000033
-const MARKER_ENDING = [0x30, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x31, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x33];
-
 // Marker inside bootx64.efi: L"EFIDebug\0Lang\0" (+32 bytes -> text, -0x2A10 -> color)
+const BIN_MBR_COLOR_OFFSET = 0x1FD; // 509 (512 - 3, right before 0x55AA at 0x1FE)
 const MARKER_EFI_LANG = [0x45, 0x00, 0x46, 0x00, 0x49, 0x00, 0x44, 0x00, 0x65, 0x00, 0x62, 0x00, 0x75, 0x00, 0x67, 0x00, 0x00, 0x00, 0x4C, 0x00, 0x61, 0x00, 0x6E, 0x00, 0x67, 0x00, 0x00, 0x00];
 const EFI_MARKER_TO_TEXT_OFFSET = 32;
 const EFI_TEXT_TO_COLOR_DELTA = 10768; // 0x2A10 (10,768)
@@ -22,7 +12,9 @@ const EFI_TEXT_TO_COLOR_DELTA = 10768; // 0x2A10 (10,768)
 const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
 const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
 const NASM_BASE = 'https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm';
+const RES_EDIT = 'https://cdn.jsdelivr.net/npm/resedit@1.7.2/+esm';
 let nasmCtorPromise = null;
+let _tccReady = null;
 
 const DEFAULT_TEXT = [
     'Your computer has been trashed. Enjoy the view of a beautiful cat!',
@@ -394,7 +386,7 @@ async function compileBootloaderAsm(asmText) {
 }
 
 async function loadMbrTemplate() {
-    if (state.assetsCache.mbrTemplate) return state.assetsCache.mbrTemplate;
+    if (state.assetsCache.mbrTemplate) { return state.assetsCache.mbrTemplate; }
 
     let res = await fetch('assets/bootloader.asm');
     if (!res.ok) { res = await fetch('bootloader.asm'); }
@@ -402,7 +394,7 @@ async function loadMbrTemplate() {
     const asmSource = await res.text();
 
     // Compile with NASM-Wasm to extract the 512-byte MBR stub.
-    const bytes = await compileBootloaderAsm(asmSource, new Uint8Array(0));
+    const bytes = await compileBootloaderAsm(asmSource);
     if (bytes.length < MBR_SECTOR_SIZE) { throw new Error(`Compiled bootloader.asm must be at least 512 bytes (got ${bytes.length} bytes).`); }
     if (bytes[510] !== 0x55 || bytes[511] !== 0xAA) { throw new Error('Compiled bootloader.asm is missing the 0xAA55 boot signature at offset 510.'); }
 
@@ -420,25 +412,60 @@ async function loadEfiTemplate() {
     return bytes;
 }
 
+async function compileExe(cCode, flags = ['-luser32', '-lshell32', '-ladvapi32', '-Wl,-subsystem=gui']) {
+    if (!_tccReady) {
+        _tccReady = (async () => {
+            const loadJs = new Promise((resolve, reject) => {
+                if (typeof createTcc === 'function') { return resolve(); }
+                const s = document.createElement('script');
+                s.src = 'assets/tcc/tcc.js';
+                s.onload = resolve;
+                s.onerror = () => reject(new Error('Failed to load assets/tcc/tcc.js'));
+                document.head.appendChild(s);
+            });
+
+            const loadWasm = (async () => {
+                const res = await fetch('assets/tcc/tcc.wasm.gz');
+                if (!res.ok) throw new Error(`Failed to load assets/tcc/tcc.wasm.gz (${res.status})`);
+                const buf = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+                return WebAssembly.compile(buf);
+            })();
+
+            const [, wasmModule] = await Promise.all([loadJs, loadWasm]);
+            return wasmModule;
+        })().catch((err) => {
+            _tccReady = null;
+            throw err;
+        });
+    }
+
+    const wasmModule = await _tccReady;
+    let log = '';
+
+    const tcc = await createTcc({
+        instantiateWasm: (imports, successCallback) => {
+            WebAssembly.instantiate(wasmModule, imports).then((instance) => {
+                successCallback(instance, wasmModule);
+            });
+            return {};
+        },
+        print: (txt) => { log += txt + '\n'; },
+        printErr: (txt) => { log += txt + '\n'; }
+    });
+
+    tcc.FS.writeFile('/main.c', cCode);
+
+    const exitCode = tcc.callMain(['-B/tcc', '/main.c', ...flags, '-o', '/app.exe']);
+    if (exitCode !== 0) { throw new Error(log || `Compile failed with exit code ${exitCode}`); }
+    if (log) { console.log('TCC compile log:\n', log); }
+    return tcc.FS.readFile('/app.exe');
+}
+
 async function loadExeTemplate() {
-    if (state.assetsCache.exeTemplate) return state.assetsCache.exeTemplate;
-    const res = await fetch('assets/CustomMBR.exe.zip');
-    if (!res.ok) throw new Error(`Missing assets/CustomMBR.exe.zip (HTTP ${res.status})`);
-    const zipBytes = await res.arrayBuffer();
-
-    if (typeof JSZip === 'undefined') {
-        throw new Error('JSZip failed to load from CDN.');
-    }
-    const zip = await JSZip.loadAsync(zipBytes);
-    const exeEntry =
-        zip.file('CustomMBR.exe') ||
-        Object.values(zip.files).find((f) => !f.dir && f.name.toLowerCase().endsWith('.exe'));
-
-    if (!exeEntry) {
-        throw new Error('No .exe file found inside assets/CustomMBR.exe.zip.');
-    }
-
-    const bytes = await exeEntry.async('uint8array');
+    if (state.assetsCache.exeTemplate) { return state.assetsCache.exeTemplate; }
+    const res = await fetch('assets/CustomMBR.c');
+    if (!res.ok) throw new Error(`Missing assets/CustomMBR.c (HTTP ${res.status})`);
+    const bytes = await compileExe(await res.text());
     state.assetsCache.exeTemplate = bytes;
     return bytes;
 }
@@ -503,78 +530,39 @@ async function buildUefiBytes() {
 async function buildExeBytes() {
     const mbrBytes = await buildMbrBytes();
     const uefiBytes = await buildUefiBytes();
-
-    if (mbrBytes.length > EXE_MAX_MBR_SIZE) {
-        throw new Error(`MBR image (${mbrBytes.length} B) exceeds 64 KB slot in executable.`);
-    }
-
-    if (uefiBytes.length > EXE_MAX_UEFI_SIZE) {
-        throw new Error(`UEFI image (${uefiBytes.length} B) exceeds 256 KB slot in executable.`);
-    }
-
     const exeTemplate = await loadExeTemplate();
-    let out = new Uint8Array(exeTemplate);
 
-    const mbrAddr = indexOfBytes(out, MARKER_MBR);
-    if (mbrAddr === -1) {
-        throw new Error('Could not locate MBR marker (313233343500000000) in executable.');
-    }
+    const mod = await import(RES_EDIT);
+    const ResEdit = mod.NtExecutable ? mod : mod.default;
+    const exe = ResEdit.NtExecutable.from(new Uint8Array(exeTemplate));
+    const res = ResEdit.NtExecutableResource.from(exe);
 
-    const uefiAddr = indexOfBytes(out, MARKER_UEFI);
-    if (uefiAddr === -1) {
-        throw new Error('Could not locate UEFI marker (353433323100000000) in executable.');
-    }
+    // Add resources for MBR, UEFI, and ending text
+    res.entries.push({ type: 10, id: "BOOTLOADER.IMG", lang: 1033, codepage: 0,  bin: mbrBytes.buffer.slice(mbrBytes.byteOffset, mbrBytes.byteOffset + mbrBytes.byteLength)});
+    res.entries.push({ type: 10, id: "BOOTX64.EFI", lang: 1033, codepage: 0,  bin: uefiBytes.buffer.slice(uefiBytes.byteOffset, uefiBytes.byteOffset + uefiBytes.byteLength)});
+    res.entries.push({ type: 10, id: "ENDING", lang: 1033, codepage: 65001, bin: new TextEncoder().encode(el.endingSelect.selectedOptions[0].text.trim().toUpperCase()) });
 
-    const endingAddr = indexOfBytes(out, MARKER_ENDING);
-    if (endingAddr === -1) {
-        throw new Error('Could not locate ending marker in executable.');
-    }
-
-    if (mbrAddr + mbrBytes.length > out.length) {
-        throw new Error('MBRCode slot out of bounds in executable.');
-    }
-    if (uefiAddr + uefiBytes.length > out.length) {
-        throw new Error('UEFICode slot out of bounds in executable.');
-    }
-
-    out.set(mbrBytes, mbrAddr);
-    out.set(uefiBytes, uefiAddr);
-    out[endingAddr] = el.endingSelect.value.charCodeAt(0);
-
+    // Apply custom icon
     if (state.customIconBytes) {
         showToast('Applying custom icon to EXE...', 'info');
-        const mod = await import('https://cdn.jsdelivr.net/npm/resedit@1.7.2/+esm');
-        const ResEdit = mod.NtExecutable ? mod : mod.default;
-
-        const exe = ResEdit.NtExecutable.from(out);
-        const res = ResEdit.NtExecutableResource.from(exe);
         const iconFile = ResEdit.Data.IconFile.from(state.customIconBytes);
         const iconDataList = iconFile.icons.map((item) => item.data);
 
         const groups = ResEdit.Resource.IconGroupEntry.fromEntries(res.entries);
         if (groups.length > 0) {
             for (const g of groups) {
-                ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
-                    res.entries,
-                    g.id,
-                    g.lang,
-                    iconDataList
-                );
+                ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, g.id, g.lang, iconDataList);
             }
         } else {
-            ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
-                res.entries,
-                1,
-                1033,
-                iconDataList
-            );
+            ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, iconDataList);
         }
-
-        res.outputResource(exe);
-        out = new Uint8Array(exe.generate());
     }
 
-    return out;
+    // Write resources into executable
+    res.outputResource(exe);
+
+    // Generate final EXE bytes
+    return new Uint8Array(exe.generate());
 }
 
 // ---------------- Icon Picker (.ico) ----------------
