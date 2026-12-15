@@ -154,7 +154,6 @@ BOOL DeleteRegKey(HKEY root, const wchar_t *subKey) {
     return (RegDeleteKeyW(root, subKey) == ERROR_SUCCESS);
 }
 
-
 // Admin Check
 BOOL IsUserAdmin(void) {
     SID_IDENTIFIER_AUTHORITY ntAuth = { SECURITY_NT_AUTHORITY };
