@@ -1,4 +1,5 @@
 import { runEfiInBrowser } from './uefi.js';
+import { compileExe } from '../assets/tcc/exe.js';
 import { compileEfi } from '../assets/tcc/efi.js';
 
 // Constants from MBR_UEFI_Note_Builder.pas
@@ -17,7 +18,6 @@ const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
 const NASM_BASE = 'https://cdn.jsdelivr.net/gh/uraraworks/WorkbenchNP2@main/toolchain/nasm-wasm';
 const RES_EDIT = 'https://cdn.jsdelivr.net/npm/resedit@1.7.2/+esm';
 let nasmCtorPromise = null;
-let _tccReady = null;
 
 const DEFAULT_TEXT = [
     'Your computer has been trashed. Enjoy the view of a beautiful cat!',
@@ -422,55 +422,6 @@ async function loadEfiTemplate() {
     const bytes = await compileEfi(await res.text(), 'UefiMain');
     state.assetsCache.efiTemplate = bytes;
     return bytes;
-}
-
-async function compileExe(cCode, flags = ['-luser32', '-lshell32', '-ladvapi32', '-Wl,-subsystem=gui']) {
-    if (!_tccReady) {
-        _tccReady = (async () => {
-            const loadJs = new Promise((resolve, reject) => {
-                if (typeof createTcc === 'function') { return resolve(); }
-                const s = document.createElement('script');
-                s.src = 'assets/tcc/tcc.js';
-                s.onload = resolve;
-                s.onerror = () => reject(new Error('Failed to load assets/tcc/tcc.js'));
-                document.head.appendChild(s);
-            });
-
-            const loadWasm = (async () => {
-                const res = await fetch('assets/tcc/tcc.wasm.gz');
-                if (!res.ok) throw new Error(`Failed to load assets/tcc/tcc.wasm.gz (${res.status})`);
-                const buf = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-                return WebAssembly.compile(buf);
-            })();
-
-            const [, wasmModule] = await Promise.all([loadJs, loadWasm]);
-            return wasmModule;
-        })().catch((err) => {
-            _tccReady = null;
-            throw err;
-        });
-    }
-
-    const wasmModule = await _tccReady;
-    let log = '';
-
-    const tcc = await createTcc({
-        instantiateWasm: (imports, successCallback) => {
-            WebAssembly.instantiate(wasmModule, imports).then((instance) => {
-                successCallback(instance, wasmModule);
-            });
-            return {};
-        },
-        print: (txt) => { log += txt + '\n'; },
-        printErr: (txt) => { log += txt + '\n'; }
-    });
-
-    tcc.FS.writeFile('/main.c', cCode);
-
-    const exitCode = tcc.callMain(['-B/tcc', '/main.c', ...flags, '-o', '/app.exe']);
-    if (exitCode !== 0) { throw new Error(log || `Compile failed with exit code ${exitCode}`); }
-    if (log) { console.log('TCC compile log:\n', log); }
-    return tcc.FS.readFile('/app.exe');
 }
 
 async function loadExeTemplate() {
