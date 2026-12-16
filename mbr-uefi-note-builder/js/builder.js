@@ -1,3 +1,5 @@
+import { runEfiInBrowser } from './uefi.js';
+
 // Constants from MBR_UEFI_Note_Builder.pas
 const MAX_TEXT_LENGTH = 3001;
 const MAX_INPUT_BYTES = MAX_TEXT_LENGTH - 1; // Leave room for null terminator
@@ -63,6 +65,7 @@ const state = {
     customIconBytes: null,
     pendingExportType: null, // 'mbr' | 'uefi' | 'exe'
     emulator: null,
+    uefiAbort: null,
     assetsCache: {
         mbrTemplate: null,
         efiTemplate: null,
@@ -101,6 +104,7 @@ const el = {
     statUefiText: document.getElementById('stat-uefi-text'),
 
     btnQemu: document.getElementById('btn-qemu'),
+    btnUefiPreview: document.getElementById('btn-uefi-preview'),
     btnExportMbr: document.getElementById('btn-export-mbr'),
     btnExportUefi: document.getElementById('btn-export-uefi'),
     btnExportExe: document.getElementById('btn-export-exe'),
@@ -117,7 +121,14 @@ const el = {
     qemuStatus: document.getElementById('qemu-status'),
     btnQemuRestart: document.getElementById('btn-qemu-restart'),
     btnCloseQemu: document.getElementById('btn-close-qemu'),
-    v86ScreenContainer: document.getElementById('v86-screen-container')
+    v86ScreenContainer: document.getElementById('v86-screen-container'),
+
+    uefiModal: document.getElementById('uefi-modal'),
+    uefiStatus: document.getElementById('uefi-status'),
+    btnUefiRestart: document.getElementById('btn-uefi-restart'),
+    btnCloseUefi: document.getElementById('btn-close-uefi'),
+    uefiTextScreen: document.getElementById('uefi-text-screen'),
+    uefiGfxScreen: document.getElementById('uefi-gfx-screen')
 };
 
 // ---------------- Toast Notifications ----------------
@@ -725,6 +736,95 @@ function closeQemuModal() {
 el.btnCloseQemu.addEventListener('click', closeQemuModal);
 el.qemuModal.addEventListener('click', (e) => {
     if (e.target === el.qemuModal) closeQemuModal();
+});
+
+// ---------------- UEFI (Unicorn) Preview ----------------
+function stopUefi() {
+    if (state.uefiAbort) {
+        try { state.uefiAbort(); } catch (_) {}
+        state.uefiAbort = null;
+    }
+}
+
+async function startUefiPreview() {
+    let uefiBytes;
+    try {
+        uefiBytes = await buildUefiBytes();
+    } catch (err) {
+        showToast(err.message, 'error');
+        return;
+    }
+
+    stopUefi();
+
+    const ctx = el.uefiGfxScreen.getContext('2d');
+    el.uefiTextScreen.textContent = '';
+    el.uefiTextScreen.style.backgroundColor = '#000000';
+    el.uefiTextScreen.classList.remove('hidden');
+    el.uefiGfxScreen.classList.add('hidden');
+    ctx.clearRect(0, 0, el.uefiGfxScreen.width, el.uefiGfxScreen.height);
+
+    el.uefiStatus.textContent = 'Starting UEFI...';
+    openModal(el.uefiModal);
+
+    let gopActive = false;
+    state.uefiAbort = runEfiInBrowser(uefiBytes, (out) => {
+        if (out.type === 'text') {
+            el.uefiTextScreen.style.backgroundColor = out.screenBg;
+            el.uefiTextScreen.replaceChildren(...out.runs.map((r) => {
+                const span = document.createElement('span');
+                span.style.color = r.fg;
+                if (r.bg !== out.screenBg) span.style.backgroundColor = r.bg;
+                span.textContent = r.text;
+                return span;
+            }));
+            el.uefiTextScreen.scrollTop = el.uefiTextScreen.scrollHeight;
+            if (!gopActive) el.uefiStatus.textContent = 'UEFI Text';
+        } else if (out.type === 'image') {
+            gopActive = true;
+            el.uefiGfxScreen.classList.remove('hidden');
+            el.uefiTextScreen.classList.add('hidden');
+            ctx.putImageData(out.imageData, 0, 0);
+            el.uefiStatus.textContent = `GOP ${out.width}×${out.height}`;
+        } else if (out.type === 'status') {
+            if (out.error) {
+                el.uefiStatus.textContent = 'Error';
+                showToast(out.error.trim(), 'error');
+            } else if (out.done) {
+                el.uefiStatus.textContent = out.aborted
+                    ? 'Stopped'
+                    : `Exited (0x${(out.exitCode ?? 0n).toString(16)})`;
+                state.uefiAbort = null;
+            }
+        }
+    });
+}
+
+el.btnUefiPreview.addEventListener('click', startUefiPreview);
+el.btnUefiRestart.addEventListener('click', startUefiPreview);
+
+function closeUefiModal() {
+    closeModal(el.uefiModal);
+    stopUefi();
+}
+el.btnCloseUefi.addEventListener('click', closeUefiModal);
+el.uefiModal.addEventListener('click', (e) => {
+    if (e.target === el.uefiModal) closeUefiModal();
+});
+
+window.addEventListener('keydown', (e) => {
+    if (!state.uefiAbort || el.uefiModal.classList.contains('pointer-events-none')) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    const scanMap = { ArrowUp: 1, ArrowDown: 2, ArrowRight: 3, ArrowLeft: 4, Escape: 0x17 };
+    let scan = scanMap[e.key] || 0, char = 0;
+    if (e.key === 'Enter') char = 0x0D;
+    else if (e.key === 'Backspace') char = 0x08;
+    else if (e.key === 'Tab') char = 0x09;
+    else if (e.key.length === 1) char = e.key.charCodeAt(0);
+    if (scan || char) {
+        e.preventDefault();
+        state.uefiAbort.sendKey({ scan, char });
+    }
 });
 
 // ---------------- Editor Events & Init ----------------
