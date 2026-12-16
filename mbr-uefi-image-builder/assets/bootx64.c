@@ -214,6 +214,8 @@ EFI_STATUS EFIAPI UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *Syst
     UINTN                                 InfoSize;
     UINT32                                SuitableMode = (UINT32)-1;
     UINTN                                 BestModePixelCount = (UINTN)-1;
+    UINT32                                FallbackMode = (UINT32)-1;
+    UINT32                                FallbackPixelCount = 0;
 
     //Initialize the library before using Print() or other efilib functions.
     InitializeLib(ImageHandle, SystemTable);
@@ -232,30 +234,43 @@ EFI_STATUS EFIAPI UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *Syst
         return Status;
     }
 
-    // Iterate through all available modes to find one that is at least 320x200.
+    // Iterate through all available graphics modes.
     for (Index = 0; Index < GraphicsOutput->Mode->MaxMode; Index++) {
         Status = GraphicsOutput->QueryMode(GraphicsOutput, Index, &InfoSize, &Info);
-        if (EFI_ERROR(Status)) { continue; } // Skip modes we can't query.
+        if (EFI_ERROR(Status)) { continue; }
 
-        // Priority 1: Check for an exact match.
-        if (Info->HorizontalResolution == 320 && Info->VerticalResolution == 200) {
-            SuitableMode = (UINT32)Index;
-            FreePool(Info);
-            break; // Found the perfect mode, no need to search further.
+        UINT32 Width = Info->HorizontalResolution;
+        UINT32 Height = Info->VerticalResolution;
+        UINT32 PixelCount = Width * Height;
+
+        // Track the best available fallback mode.
+        // Prefer the mode with the largest resolution.
+        if (PixelCount > FallbackPixelCount) {
+            FallbackPixelCount = PixelCount;
+            FallbackMode = (UINT32)Index;
         }
 
-        // Priority 2: Check for a suitable mode (>= 320x200).
-        if (Info->HorizontalResolution >= 320 && Info->VerticalResolution >= 200) {
-            // If this is the first suitable mode we've found, or if it's smaller
-            // than the previous "best", we update our choice.
-            if (SuitableMode == (UINT32)-1 || (Info->HorizontalResolution * Info->VerticalResolution) < BestModePixelCount) {
+        // Priority 1: Exact 320x200 match.
+        if (Width == 320 && Height == 200) {
+            SuitableMode = (UINT32)Index;
+            FreePool(Info);
+            break;
+        }
+
+        // Priority 2: Smallest mode that meets 320x200.
+        if (Width >= 320 && Height >= 200) {
+            if (SuitableMode == (UINT32)-1 ||
+                PixelCount < BestModePixelCount) {
                 SuitableMode = (UINT32)Index;
-                BestModePixelCount = Info->HorizontalResolution * Info->VerticalResolution;
+                BestModePixelCount = PixelCount;
             }
         }
 
         FreePool(Info);
     }
+
+    // Priority 3: No suitable mode found, use the best available mode.
+    if (SuitableMode == (UINT32)-1) { SuitableMode = FallbackMode; }
 
     // Check if a suitable mode was found.
     if (SuitableMode == (UINT32)-1) {
