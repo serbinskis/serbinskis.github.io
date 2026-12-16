@@ -308,6 +308,7 @@ async function loadExeTemplate() {
 }
 
 // ---------------- Image Processing ----------------
+
 function renderAndProcessImage() {
     if (!state.sourceImage) {
         el.previewCanvas.classList.add('hidden');
