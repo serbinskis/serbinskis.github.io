@@ -1,4 +1,5 @@
 import { runEfiInBrowser } from './uefi.js';
+import { compileEfi } from '../assets/tcc/efi.js';
 
 // Constants from MBR_UEFI_Note_Builder.pas
 const MAX_TEXT_LENGTH = 3001;
@@ -7,9 +8,9 @@ const MBR_SECTOR_SIZE = 512;
 
 // Marker inside bootx64.efi: L"EFIDebug\0Lang\0" (+32 bytes -> text, -0x2A10 -> color)
 const BIN_MBR_COLOR_OFFSET = 0x1FD; // 509 (512 - 3, right before 0x55AA at 0x1FE)
-const MARKER_EFI_LANG = [0x45, 0x00, 0x46, 0x00, 0x49, 0x00, 0x44, 0x00, 0x65, 0x00, 0x62, 0x00, 0x75, 0x00, 0x67, 0x00, 0x00, 0x00, 0x4C, 0x00, 0x61, 0x00, 0x6E, 0x00, 0x67, 0x00, 0x00, 0x00];
-const EFI_MARKER_TO_TEXT_OFFSET = 32;
-const EFI_TEXT_TO_COLOR_DELTA = 10768; // 0x2A10 (10,768)
+const MARKER_UEFI_NOTE = [0x55, 0x45, 0x46, 0x49, 0x4E, 0x4F, 0x54, 0x45]; // "UEFINOTE"
+const EFI_MARKER_TO_COLOR_OFFSET = 8;
+const EFI_MARKER_TO_TEXT_OFFSET = 10;
 
 const V86_CDN = 'https://cdn.jsdelivr.net/npm/v86@latest/build';
 const BIOS_CDN = 'https://cdn.jsdelivr.net/gh/copy/v86@master/bios';
@@ -415,10 +416,10 @@ async function loadMbrTemplate() {
 }
 
 async function loadEfiTemplate() {
-    if (state.assetsCache.efiTemplate) return state.assetsCache.efiTemplate;
-    const res = await fetch('assets/bootx64.efi');
-    if (!res.ok) throw new Error(`Missing assets/bootx64.efi (HTTP ${res.status})`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (state.assetsCache.efiTemplate) { return state.assetsCache.efiTemplate; }
+    const res = await fetch('assets/bootx64.c');
+    if (!res.ok) throw new Error(`Missing assets/bootx64.c (HTTP ${res.status})`);
+    const bytes = await compileEfi(await res.text(), 'UefiMain');
     state.assetsCache.efiTemplate = bytes;
     return bytes;
 }
@@ -519,16 +520,16 @@ async function buildUefiBytes() {
     const efiTemplate = await loadEfiTemplate();
     const out = new Uint8Array(efiTemplate);
 
-    const markerPos = indexOfBytes(out, MARKER_EFI_LANG);
+    const markerPos = indexOfBytes(out, MARKER_UEFI_NOTE);
     if (markerPos === -1) {
-        throw new Error('Could not locate EFIDebug/Lang marker inside assets/bootx64.efi.');
+        throw new Error('Could not locate UEFINOTE marker inside compiled bootx64.efi.');
     }
 
+    const colorAddr = markerPos + EFI_MARKER_TO_COLOR_OFFSET;
     const textAddr = markerPos + EFI_MARKER_TO_TEXT_OFFSET;
-    const colorAddr = textAddr - EFI_TEXT_TO_COLOR_DELTA;
 
-    if (colorAddr < 0 || textAddr + MAX_TEXT_LENGTH * 2 > out.length) {
-        throw new Error('UEFI text/color offsets out of bounds inside assets/bootx64.efi.');
+    if (textAddr + MAX_TEXT_LENGTH * 2 > out.length) {
+        throw new Error('UEFI note payload exceeds compiled bootx64.efi bounds.');
     }
 
     const text = getEncodedPayloadText();

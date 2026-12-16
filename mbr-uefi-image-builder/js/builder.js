@@ -6,7 +6,9 @@ import {
     compressBin,
     build24BitBmp
 } from './image2bin.js';
+
 import { runEfiInBrowser } from './uefi.js';
+import { compileEfi } from '../assets/tcc/efi.js';
 
 // Constants, patch offsets & hex signatures
 const EXE_MAX_MBR_SIZE = 65536;   // MBRCode: array[0..65535] (64 KB)
@@ -289,9 +291,9 @@ async function loadMbrTemplate(imageBin = new Uint8Array(0)) {
 
 async function loadEfiTemplate() {
     if (state.assetsCache.efiTemplate) { return state.assetsCache.efiTemplate; }
-    const res = await fetch('assets/bootx64.efi');
-    if (!res.ok) throw new Error(`Missing assets/bootx64.efi (HTTP ${res.status})`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    const res = await fetch('assets/bootx64.c');
+    if (!res.ok) throw new Error(`Missing assets/bootx64.c (HTTP ${res.status})`);
+    const bytes = await compileEfi(await res.text(), 'UefiMain');
     state.assetsCache.efiTemplate = bytes;
     return bytes;
 }
