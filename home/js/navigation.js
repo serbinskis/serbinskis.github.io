@@ -60,11 +60,6 @@ var navigationItems = [
         icon: "fa-solid fa-dice-six",
     },
     {
-        name: "File Hosting",
-        href: "/file-hosting",
-        icon: "fa-solid fa-cloud",
-    },
-    {
         name: "Bad Apple!! MBR",
         href: "/bad-apple-mbr",
         icon: "fas fa-apple-alt",
@@ -75,9 +70,24 @@ var navigationItems = [
         icon: "fa-brands fa-steam-symbol",
     },
     {
+        name: "File Hosting",
+        href: "/file-hosting",
+        icon: "fa-solid fa-cloud",
+    },
+    {
         name: "Lofi Hip Hop",
         href: "/lofi-hip-hop",
         icon: "fas fa-music",
+    },
+    {
+        name: "MBR/UEFI - Image Builder",
+        href: "/mbr-uefi-image-builder/",
+        icon: "fas fa-microchip",
+    },
+    {
+        name: "MBR/UEFI - Note Builder",
+        href: "/mbr-uefi-note-builder/",
+        icon: "fas fa-terminal",
     },
     {
         name: "MSI Control",
@@ -103,16 +113,6 @@ var navigationItems = [
         name: "Auto Start",
         href: "https://github.com/serbinskis/Delphi/tree/master/AutoStart",
         icon: "fa-brands fa-usps",
-    },
-    {
-        name: "MBR/UEFI - Image Builder",
-        href: "/mbr-uefi-image-builder/",
-        icon: "fas fa-microchip",
-    },
-    {
-        name: "MBR/UEFI - Note Builder",
-        href: "/mbr-uefi-note-builder/",
-        icon: "fas fa-terminal",
     },
     {
         name: "nzip Compression",

@@ -1,98 +1,66 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Intersection Right-of-Way Game</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M8.5 4h7c.8 0 1.2.4 1.4 1.2l3 13.5c.2.8-.2 1.3-.9 1.3H5c-.7 0-1.1-.5-.9-1.3l3-13.5C8.3 4.4 8.7 4 9.5 4z' fill='%2360a5fa'/><rect x='11' y='7' width='2' height='3' fill='%231e293b' opacity='0.6'/><rect x='11' y='12' width='2' height='3' fill='%231e293b' opacity='0.6'/><rect x='11' y='17' width='2' height='3' fill='%231e293b' opacity='0.6'/></svg>">
+
+    <script src="https://cdn.tailwindcss.com"></script>
     <script src="/home/js/navigation.js"></script>
-    
-    <!-- Dark Mode Init Script (Prevents Flashing) -->
     <script>
-        let isDarkMode = localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        if (isDarkMode) { document.documentElement.classList.add('dark'); }
+        tailwind.config = { darkMode: 'class' };
+        let isDarkMode = localStorage.theme === 'light' ? false : true;
+        localStorage.theme = isDarkMode ? 'dark' : 'light';
+        document.documentElement.classList.toggle('dark', isDarkMode);
     </script>
 
     <style>
-        /* Theme Variables */
-        :root {
-            --bg-color: #f3f4f6;
-            --text-color: #1f2937;
-            --desc-color: #4b5563;
-            --controls-bg: #ffffff;
-            --shadow-color: rgba(0, 0, 0, 0.15);
-            --highlight-text: #d97706; /* Darker orange/yellow for light mode readability */
+        .dark ::-webkit-scrollbar { width: 10px; }
+        .dark ::-webkit-scrollbar-track { background: #1f2937; border-radius: 5px; }
+        .dark ::-webkit-scrollbar-thumb { background-color: #4b5563; border-radius: 5px; border: 2px solid #1f2937; }
+        .dark ::-webkit-scrollbar-thumb:hover { background-color: #6b7280; }
+
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
         }
+        .toast { animation: slideDown 0.3s ease-out forwards; pointer-events: auto; }
+        .empty\:hidden:empty { display: none !important; }
 
-        .dark {
-            --bg-color: #2c3e50;
-            --text-color: #ecf0f1;
-            --desc-color: #bdc3c7;
-            --controls-bg: #34495e;
-            --shadow-color: rgba(0, 0, 0, 0.5);
-            --highlight-text: #f1c40f; /* Bright yellow for dark mode */
+        /* Responsive Board Wrapper */
+        #board-wrapper {
+            position: relative;
+            width: 500px;
+            height: 500px;
+            flex-shrink: 0;
         }
-
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: var(--bg-color);
-            color: var(--text-color);
-            margin: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            transition: background-color 0.3s, color 0.3s;
-        }
-
-        #theme-toggle {
-            position: absolute;
-            top: 15px;
-            right: 20px;
-            background-color: var(--bg-color); /* Matches theme background */
-            border: 0px solid rgba(128, 128, 128, 0.2);
-            cursor: pointer;
-            color: var(--text-color);
-            width: 44px;
-            height: 44px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: background-color 0.3s, transform 0.2s;
-            z-index: 100; /* Ensure it stays above game board and cars */
-        }
-
-        #theme-toggle:hover { 
-            background-color: var(--controls-bg); 
-            transform: scale(1.05);
-        }
-
-        #theme-toggle svg { width: 24px; height: 24px; pointer-events: none; }
-        .hidden { display: none !important; }
-
-        h1 { margin-top: 15px; text-align: center; font-size: 28px; }
-        p.desc { max-width: 650px; text-align: center; margin-bottom: 5px; color: var(--desc-color); line-height: 1.4; transition: color 0.3s;}
-        p.tip { font-size: 14px; color: var(--highlight-text); margin-bottom: 20px; font-weight: bold; transition: color 0.3s;}
 
         #game-board {
             position: relative;
             width: 500px;
             height: 500px;
-            background-color: #7f8c8d; /* Road color stays constant */
+            background-color: #7f8c8d;
             border-radius: 10px;
             overflow: visible;
-            box-shadow: 0 10px 20px var(--shadow-color);
+            transform-origin: top left;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
         }
 
-        /* Grass Corners */
+        /* Grass Corners & Closed T-Arm Covers */
         .grass { position: absolute; background-color: #27ae60; width: 180px; height: 180px; z-index: 1; }
-        .grass.tl { top: 0; left: 0; }
-        .grass.tr { top: 0; right: 0; }
-        .grass.bl { bottom: 0; left: 0; }
-        .grass.br { bottom: 0; right: 0; }
+        .grass.tl { top: 0; left: 0; border-top-left-radius: 10px; }
+        .grass.tr { top: 0; right: 0; border-top-right-radius: 10px; }
+        .grass.bl { bottom: 0; left: 0; border-bottom-left-radius: 10px; }
+        .grass.br { bottom: 0; right: 0; border-bottom-right-radius: 10px; }
+
+        .grass-block { position: absolute; background-color: #27ae60; z-index: 1; }
+        .grass-block.close-N { top: 0; left: 180px; width: 140px; height: 180px; border-bottom: 4px solid #cbd5e1; }
+        .grass-block.close-W { top: 180px; left: 0; width: 180px; height: 140px; border-right: 4px solid #cbd5e1; }
+        .grass-block.close-E { top: 180px; right: 0; width: 180px; height: 140px; border-left: 4px solid #cbd5e1; }
 
         /* Road Center Lines */
-        .line { position: absolute; background-color: white; z-index: 2;}
+        .line { position: absolute; background-color: white; z-index: 2; }
         .line-v { width: 4px; height: 180px; left: 248px; background: repeating-linear-gradient(to bottom, white, white 20px, transparent 20px, transparent 40px); }
         .line-v.top { top: 0; }
         .line-v.bottom { bottom: 0; }
@@ -100,30 +68,59 @@
         .line-h.left { left: 0; }
         .line-h.right { right: 0; }
 
-        /* Yield Lines (Shark Teeth on Road) */
+        /* Yield Lines (Shark Teeth) & Solid Stop Lines */
         .yield-line { position: absolute; z-index: 2; background-image: repeating-linear-gradient(45deg, white 0, white 5px, transparent 5px, transparent 10px); }
         .yield-line-h { width: 70px; height: 6px; }
         .yield-line-v { width: 6px; height: 70px; }
+
+        .stop-line { position: absolute; z-index: 2; background-color: #ffffff; }
+        .stop-line-h { width: 70px; height: 6px; }
+        .stop-line-v { width: 6px; height: 70px; }
 
         /* SVG Paths Layer */
         #path-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 
         /* Cars */
         .car {
-            position: absolute; width: 40px; height: 70px;
-            border-radius: 8px 8px 3px 3px; cursor: pointer;
-            transition: filter 0.2s, opacity 0.3s; z-index: 10;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.4);
+            position: absolute;
+            width: 40px;
+            height: 70px;
+            border-radius: 8px 8px 3px 3px;
+            cursor: pointer;
+            z-index: 10;
+            transition: filter 0.2s, transform 0.2s;
         }
-        .car:hover { filter: brightness(1.3) drop-shadow(0 0 8px rgba(255,255,255,0.8)); }
-        .car.selected { opacity: 0.3; pointer-events: none; filter: grayscale(1); }
-        
+        .car-shape {
+            width: 100%;
+            height: 100%;
+            border-radius: inherit;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.4);
+            transition: opacity 0.3s, filter 0.3s;
+        }
+        .car:hover .car-shape {
+            filter: brightness(1.25) drop-shadow(0 0 8px rgba(255, 255, 255, 0.8));
+        }
+        .car.selected { pointer-events: none; }
+        .car.selected .car-shape { opacity: 0.35; filter: grayscale(1); }
+
         /* Our Car Styling */
-        .car.our-car { box-shadow: 0 0 0 4px #f1c40f, 0 4px 10px rgba(0,0,0,0.6); z-index: 11; }
+        .car.our-car { z-index: 11; }
+        .car.our-car .car-shape {
+            box-shadow: 0 0 0 4px #f1c40f, 0 4px 10px rgba(0, 0, 0, 0.6);
+        }
         .car.our-car::after {
-            content: 'YOUR CAR'; position: absolute;
-            bottom: -22px; width: 120px; left: -40px; text-align: center;
-            font-size: 14px; font-weight: bold; color: #f1c40f; text-shadow: 1px 1px 2px black;
+            content: 'YOUR CAR';
+            position: absolute;
+            bottom: -24px;
+            width: 120px;
+            left: -40px;
+            text-align: center;
+            font-size: 13px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            color: #f1c40f;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+            pointer-events: none;
         }
 
         /* Accurate Car Center Positions */
@@ -134,92 +131,242 @@
 
         /* Order Badge */
         .badge {
-            position: absolute; top: 15px; left: 5px;
-            background: white; color: black; border-radius: 50%; width: 30px; height: 30px;
-            display: flex; justify-content: center; align-items: center;
-            font-size: 20px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            position: absolute;
+            top: 20px;
+            left: 5px;
+            background: #ffffff;
+            color: #111827;
+            border: 2px solid #1f2937;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 17px;
+            font-weight: 800;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+            z-index: 20;
         }
 
         /* Traffic Signs */
-        .sign-container { position: absolute; z-index: 8; }
+        .sign-container {
+            position: absolute;
+            z-index: 8;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+        }
         .sign-diamond {
-            width: 26px; height: 26px; background-color: #f1c40f;
-            border: 4px solid white; outline: 2px solid black; transform: rotate(45deg);
+            width: 26px;
+            height: 26px;
+            background-color: #f1c40f;
+            border: 4px solid white;
+            outline: 2px solid black;
+            transform: rotate(45deg);
         }
-
         .sign-triangle {
-            width: 0; height: 0; border-left: 18px solid transparent; border-right: 18px solid transparent; border-top: 30px solid #e74c3c; position: relative;
+            width: 0;
+            height: 0;
+            border-left: 18px solid transparent;
+            border-right: 18px solid transparent;
+            border-top: 30px solid #e74c3c;
+            position: relative;
         }
-
         .sign-triangle::after {
-            content: ''; position: absolute; border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 15px solid white; top: -27px; left: -9px;
+            content: '';
+            position: absolute;
+            border-left: 9px solid transparent;
+            border-right: 9px solid transparent;
+            border-top: 15px solid white;
+            top: -27px;
+            left: -9px;
         }
-        
-        .sign-pos-S { top: 335px; left: 335px; } 
-        .sign-pos-N { top: 140px; left: 140px; } 
-        .sign-pos-W { top: 335px; left: 140px; } 
-        .sign-pos-E { top: 140px; left: 335px; } 
+        .sign-stop {
+            width: 34px;
+            height: 34px;
+            background-color: #ffffff;
+            clip-path: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sign-stop-inner {
+            width: 30px;
+            height: 30px;
+            background-color: #dc2626;
+            clip-path: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);
+            color: white;
+            font-size: 9px;
+            font-weight: 900;
+            letter-spacing: 0.03em;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sign-plate {
+            width: 24px;
+            height: 24px;
+            background: white;
+            border: 1.5px solid #111827;
+            border-radius: 3px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
 
-        /* Controls */
-        #controls { margin-top: 20px; background: var(--controls-bg); padding: 20px; border-radius: 10px; text-align: center; width: 460px; box-shadow: 0 4px 6px var(--shadow-color); transition: background-color 0.3s; }
-        #intersection-label { color: var(--highlight-text); transition: color 0.3s; }
-        button.btn { background-color: #3498db; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 10px; transition: background 0.2s;}
-        button.btn:hover { background-color: #2980b9; }
-        
-        #message { font-size: 18px; font-weight: bold; margin-top: 10px; min-height: 24px; }
-        .success { color: #2ecc71; }
-        .error { color: #e74c3c; }
+        .sign-pos-S { top: 335px; left: 335px; }
+        .sign-pos-N { top: 118px; left: 135px; }
+        .sign-pos-W { top: 335px; left: 135px; }
+        .sign-pos-E { top: 118px; left: 335px; }
     </style>
 </head>
-<body>
+<body class="bg-gray-100 dark:bg-gray-900 transition-colors duration-300 font-sans flex flex-col min-h-[100dvh] xl:h-[100dvh] text-gray-800 dark:text-gray-200">
+    <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-[100] flex flex-col gap-2 w-full max-w-md px-4 pointer-events-none"></div>
 
-    <!-- Dark/Light Theme Toggle Button -->
-    <button id="theme-toggle" onclick="toggleTheme()" title="Toggle Theme">
-        <!-- Sun Icon (Hidden in Light Mode) -->
-        <svg id="theme-icon-light" class="hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-        </svg>
-        <!-- Moon Icon (Hidden in Dark Mode) -->
-        <svg id="theme-icon-dark" class="hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-        </svg>
-    </button>
+    <header class="select-none flex-shrink-0 bg-white dark:bg-gray-800 shadow-sm transition-colors duration-300">
+        <div class="container mx-auto max-w-[1600px] px-4 py-3 flex justify-between items-center">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 24 24">
+                    <path d="M8.5 4h7c.8 0 1.2.4 1.4 1.2l3 13.5c.2.8-.2 1.3-.9 1.3H5c-.7 0-1.1-.5-.9-1.3l3-13.5C8.3 4.4 8.7 4 9.5 4z" fill="#60a5fa"/>
+                    <rect x="11" y="7" width="2" height="3" fill="#1e293b" opacity="0.6"/>
+                    <rect x="11" y="12" width="2" height="3" fill="#1e293b" opacity="0.6"/>
+                    <rect x="11" y="17" width="2" height="3" fill="#1e293b" opacity="0.6"/>
+                </svg>
+                Intersection Right-of-Way Game
+            </h1>
+            <button id="theme-toggle" class="p-2 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors" title="Toggle Theme">
+                <svg id="theme-icon-light" class="h-6 w-6 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                </svg>
+                <svg id="theme-icon-dark" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                </svg>
+            </button>
+        </div>
+    </header>
 
-    <h1>Intersection Rules Game</h1>
-    <p class="desc">You are the highlighted car at the <b>BOTTOM</b>. Click the other cars in order to let them pass. When it is your turn, <b>click YOUR CAR</b> to go!</p>
-    <p class="tip">Rule: If your path does NOT cross/merge with a car, you do not need to wait for them.</p>
+    <main class="container mx-auto max-w-[1600px] p-4 flex-grow flex flex-col xl:flex-row gap-4 min-h-0">
+        <!-- Left Side: Intersection Game Board -->
+        <div class="flex flex-col gap-4 w-full xl:w-2/3 min-h-0">
+            <div id="board-stage" class="select-none bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 sm:p-6 flex-grow flex flex-col items-center justify-center overflow-hidden transition-colors duration-300">
+                <div class="mb-4 text-center flex flex-wrap items-center justify-center gap-2">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300" id="layout-label">
+                        4-Way Crossroad
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300">
+                        <span id="intersection-label">Equal Roads</span>
+                    </span>
+                </div>
 
-    <div id="game-board">
-        <div class="grass tl"></div>
-        <div class="grass tr"></div>
-        <div class="grass bl"></div>
-        <div class="grass br"></div>
-        <div class="line line-v top"></div>
-        <div class="line line-v bottom"></div>
-        <div class="line line-h left"></div>
-        <div class="line line-h right"></div>
+                <div id="board-wrapper" class="my-2">
+                    <div id="game-board">
+                        <div class="grass tl"></div>
+                        <div class="grass tr"></div>
+                        <div class="grass bl"></div>
+                        <div class="grass br"></div>
+                        <div id="line-v-top" class="line line-v top"></div>
+                        <div id="line-v-bottom" class="line line-v bottom"></div>
+                        <div id="line-h-left" class="line line-h left"></div>
+                        <div id="line-h-right" class="line line-h right"></div>
 
-        <!-- Static SVG Definitions for arrows -->
-        <svg id="path-layer">
-            <defs id="svg-defs">
-                <marker id="arrow-e74c3c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#e74c3c" /></marker>
-                <marker id="arrow-3498db" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#3498db" /></marker>
-                <marker id="arrow-9b59b6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#9b59b6" /></marker>
-                <marker id="arrow-e67e22" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#e67e22" /></marker>
-                <marker id="arrow-1abc9c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#1abc9c" /></marker>
-                <marker id="arrow-f1c40f" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#f1c40f" /></marker>
-            </defs>
-            <g id="paths-container"></g>
-        </svg>
+                        <!-- Static SVG Definitions for arrows -->
+                        <svg id="path-layer">
+                            <defs id="svg-defs">
+                                <marker id="arrow-e74c3c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#e74c3c" /></marker>
+                                <marker id="arrow-3498db" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#3498db" /></marker>
+                                <marker id="arrow-9b59b6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#9b59b6" /></marker>
+                                <marker id="arrow-e67e22" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#e67e22" /></marker>
+                                <marker id="arrow-1abc9c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#1abc9c" /></marker>
+                                <marker id="arrow-f1c40f" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M 0,0 L 10,5 L 0,10 Z" fill="#f1c40f" /></marker>
+                            </defs>
+                            <g id="paths-container"></g>
+                        </svg>
 
-        <div id="dynamic-elements"></div>
-    </div>
+                        <div id="dynamic-elements"></div>
+                    </div>
+                </div>
 
-    <div id="controls">
-        <p>Intersection Type: <strong id="intersection-label">Equal Roads</strong></p>
-        <p id="message">Select the 1st car to go!</p>
-        <button id="next-btn" class="btn" style="display: none;" onclick="initGame()">Next Scenario</button>
-    </div>
+                <p class="mt-4 text-xs text-gray-500 dark:text-gray-400 text-center">
+                    Click cars in priority order to let them pass. When it is safe, <strong class="text-amber-600 dark:text-amber-400">click YOUR CAR</strong> at the bottom to go!
+                </p>
+            </div>
+        </div>
+
+        <!-- Right Side: Controls, Turn Counting & Rules -->
+        <div class="select-none bg-white dark:bg-gray-800 p-4 sm:p-5 rounded-lg shadow-md transition-colors duration-300 flex flex-col flex-grow xl:w-1/3 min-w-0 gap-4 min-h-0">
+            <div class="flex justify-between items-center flex-shrink-0">
+                <h2 class="text-lg font-bold">Scenario Status</h2>
+                <div class="flex gap-2">
+                    <button id="btn-reset" onclick="resetCurrentScenario()" class="px-2.5 py-1 text-[10px] font-bold tracking-wider text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded transition-colors" title="Reset current scenario">RESET</button>
+                    <button id="btn-skip" onclick="initGame()" class="px-2.5 py-1 text-[10px] font-bold tracking-wider text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/50 hover:bg-blue-200 dark:hover:bg-blue-800 rounded transition-colors" title="Generate a new scenario">NEW</button>
+                </div>
+            </div>
+
+            <!-- Counters Row -->
+            <div class="grid grid-cols-3 gap-2 flex-shrink-0">
+                <div class="bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-2.5 text-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Turn Count</div>
+                    <div id="stat-turns" class="text-xl font-bold text-blue-600 dark:text-blue-400 font-mono">0</div>
+                </div>
+                <div class="bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-2.5 text-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Cars Left</div>
+                    <div id="stat-remaining" class="text-xl font-bold text-gray-800 dark:text-gray-200 font-mono">0</div>
+                </div>
+                <div class="bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-2.5 text-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Streak</div>
+                    <div id="stat-streak" class="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">0</div>
+                </div>
+            </div>
+
+            <!-- Status Message -->
+            <div id="message-box" class="flex-shrink-0 p-3 rounded-lg border text-sm font-semibold text-center transition-colors bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300">
+                <span id="message">Select a car for Turn 1!</span>
+            </div>
+
+            <!-- Next Scenario Primary Button -->
+            <button id="next-btn" onclick="initGame()" class="hidden flex-shrink-0 w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition-colors shadow-sm text-base">
+                Next Scenario →
+            </button>
+
+            <!-- Turn Order & Simultaneous Log (Fills middle space cleanly) -->
+            <div class="flex flex-col gap-2 flex-grow min-h-[150px]">
+                <div class="flex justify-between items-center flex-shrink-0">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Turn Order</h3>
+                    <span class="text-[11px] text-gray-400 dark:text-gray-500">Same # = Simultaneous</span>
+                </div>
+                <div id="turn-order-list" class="flex-grow overflow-y-auto bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-3 flex flex-col gap-2 text-sm">
+                    <p class="text-xs text-gray-400 dark:text-gray-500 italic m-auto">Click cars on the board to build the turn order...</p>
+                </div>
+            </div>
+
+            <!-- Rules & Sign Legend -->
+            <div class="flex-shrink-0 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-3.5 flex flex-col gap-2.5 text-xs text-gray-600 dark:text-gray-400">
+                <h3 class="font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300">Rules</h3>
+                <ul class="space-y-1.5 list-disc list-inside leading-relaxed">
+                    <li><strong class="text-gray-800 dark:text-gray-200">Simultaneous Turns:</strong> Cars with the <strong>same number</strong> go at the same time; the next dependent car increments from the highest turn it yields to.</li>
+                    <li><strong class="text-gray-800 dark:text-gray-200">No Conflict:</strong> If your path does not cross or merge with another car, you do not need to wait for it.</li>
+                    <li><strong class="text-gray-800 dark:text-gray-200">Curved Priority / Equal:</strong> Same-priority roads (both Priority or both Yield) yield to the right and oncoming traffic when turning left.</li>
+                </ul>
+                <div class="pt-2 border-t border-gray-200 dark:border-gray-700 flex items-center justify-around gap-2 text-[11px] flex-wrap">
+                    <div class="flex items-center gap-1.5">
+                        <span class="inline-block w-3 h-3 bg-yellow-400 border-2 border-white outline outline-1 outline-black rotate-45"></span>
+                        <span>Priority</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="inline-block w-0 h-0 border-l-[7px] border-l-transparent border-r-[7px] border-r-transparent border-t-[12px] border-t-red-500"></span>
+                        <span>Yield</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="inline-flex items-center justify-center w-4 h-4 bg-red-600 text-white text-[6px] font-black" style="clip-path: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);">STOP</span>
+                        <span>Stop</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
 
     <script>
         // Theme Toggle Logic
@@ -229,21 +376,95 @@
             document.getElementById('theme-icon-dark').classList.toggle('hidden', isDark);
         }
 
-        function toggleTheme() {
+        document.getElementById('theme-toggle').addEventListener('click', () => {
             const isDark = document.documentElement.classList.toggle('dark');
             localStorage.theme = isDark ? 'dark' : 'light';
             updateThemeIcons();
-        }
-        
-        // Initialize icons on load
+        });
+
         updateThemeIcons();
 
-        // Game Logic
+        // Responsive Board Scaling
+        function resizeBoard() {
+            const stage = document.getElementById('board-stage');
+            const wrapper = document.getElementById('board-wrapper');
+            const board = document.getElementById('game-board');
+            if (!stage || !wrapper || !board) return;
+
+            const availableWidth = stage.clientWidth - 32;
+            const scale = Math.min(1, Math.max(0.5, availableWidth / 540));
+            board.style.transform = `scale(${scale})`;
+            wrapper.style.width = `${500 * scale}px`;
+            wrapper.style.height = `${500 * scale}px`;
+        }
+        window.addEventListener('resize', resizeBoard);
+
+        // Game Configuration
         const CAR_COLORS = ['#e74c3c', '#3498db', '#9b59b6', '#e67e22', '#1abc9c'];
-        const OUR_CAR_COLOR = '#ecf0f1'; 
-        const DIRECTIONS = ['S', 'L', 'R']; 
-        const POSITIONS = ['N', 'E', 'W']; 
+        const OUR_CAR_COLOR = '#ecf0f1';
         const POS_MAP = { 'N': 0, 'E': 1, 'S': 2, 'W': 3 };
+        const POS_NAMES = { 'N': 'North', 'E': 'East', 'S': 'You (South)', 'W': 'West' };
+        const DIR_NAMES = { 'S': 'Straight', 'L': 'Left', 'R': 'Right' };
+
+        // Road Layouts (4-Way + 3-Way T-Intersections)
+        const LAYOUTS = {
+            CROSS: {
+                name: '4-Way Crossroad',
+                arms: ['N', 'E', 'S', 'W'],
+                closedArm: null,
+                dirs: {
+                    S: ['S', 'L', 'R'],
+                    N: ['S', 'L', 'R'],
+                    W: ['S', 'L', 'R'],
+                    E: ['S', 'L', 'R']
+                },
+                types: ['EQUAL', 'PRIORITY_NS', 'PRIORITY_EW', 'STOP_EW', 'PRIORITY_SE', 'PRIORITY_SW', 'PRIORITY_NE', 'PRIORITY_NW']
+            },
+            T_TOP: {
+                name: '3-Way T-Junction',
+                arms: ['E', 'S', 'W'],
+                closedArm: 'N',
+                dirs: {
+                    S: ['L', 'R'],
+                    W: ['S', 'R'],
+                    E: ['S', 'L']
+                },
+                types: ['EQUAL', 'PRIORITY_EW', 'STOP_EW', 'PRIORITY_SE', 'PRIORITY_SW']
+            },
+            T_LEFT: {
+                name: '3-Way T-Junction',
+                arms: ['N', 'E', 'S'],
+                closedArm: 'W',
+                dirs: {
+                    S: ['S', 'R'],
+                    N: ['S', 'L'],
+                    E: ['L', 'R']
+                },
+                types: ['EQUAL', 'PRIORITY_NS', 'PRIORITY_SE', 'PRIORITY_NE']
+            },
+            T_RIGHT: {
+                name: '3-Way T-Junction',
+                arms: ['N', 'S', 'W'],
+                closedArm: 'E',
+                dirs: {
+                    S: ['S', 'L'],
+                    N: ['S', 'R'],
+                    W: ['L', 'R']
+                },
+                types: ['EQUAL', 'PRIORITY_NS', 'PRIORITY_SW', 'PRIORITY_NW']
+            }
+        };
+
+        const TYPE_LABELS = {
+            EQUAL: 'Equal Roads (Yield to Right)',
+            PRIORITY_NS: 'Your Road is Priority',
+            PRIORITY_EW: 'You Have a Yield Sign',
+            STOP_EW: 'You Have a STOP Sign',
+            PRIORITY_SE: 'Priority Curves (Bottom ↔ Right)',
+            PRIORITY_SW: 'Priority Curves (Bottom ↔ Left)',
+            PRIORITY_NE: 'Priority Curves (Top ↔ Right)',
+            PRIORITY_NW: 'Priority Curves (Top ↔ Left)'
+        };
 
         const SVG_PATHS = {
             'S_S': 'M 285,410 L 285,70',
@@ -260,87 +481,141 @@
             'E_L': 'M 440,215 L 285,215 Q 215,215 215,320 L 215,430'
         };
 
-        let state = { type: '', cars: [], selectedOrder: [], gameOver: false };
+        let state = {
+            layout: 'CROSS',
+            type: 'EQUAL',
+            cars: [],
+            turnByCarId: {},
+            maxTurn: 0,
+            gameOver: false,
+            failedOnce: false,
+            streak: 0,
+            resetTimer: null
+        };
 
-        function getRandom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+        function getRandom(arr) {
+            return arr[Math.floor(Math.random() * arr.length)];
+        }
+
+        function setMessage(text, status = 'neutral') {
+            const box = document.getElementById('message-box');
+            const msg = document.getElementById('message');
+            msg.innerText = text;
+
+            box.className = 'flex-shrink-0 p-3 rounded-lg border text-sm font-semibold text-center transition-colors ';
+            if (status === 'success') {
+                box.className += 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300';
+            } else if (status === 'error') {
+                box.className += 'bg-red-50 dark:bg-red-900/30 border-red-300 dark:border-red-700 text-red-700 dark:text-red-300';
+            } else {
+                box.className += 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300';
+            }
+        }
 
         function initGame() {
-            state.selectedOrder = [];
+            clearTimeout(state.resetTimer);
+            state.turnByCarId = {};
+            state.maxTurn = 0;
             state.gameOver = false;
-            document.getElementById('next-btn').style.display = "none";
-            document.getElementById('message').innerText = "Select the 1st car to go!";
-            document.getElementById('message').className = "";
-            state.type = getRandom(['EQUAL', 'PRIORITY_NS', 'PRIORITY_EW']);
-            
-            let label = "Equal Roads (Yield to Right)";
-            if(state.type === 'PRIORITY_NS') label = "Your road is the Priority Road";
-            if(state.type === 'PRIORITY_EW') label = "You have a Yield Sign";
-            document.getElementById('intersection-label').innerText = label;
+            state.failedOnce = false;
 
-            do { generateCars(); } while (hasDeadlock(state.cars));
+            document.getElementById('next-btn').classList.add('hidden');
+            setMessage("Select a car for Turn 1 (or click your car if it's safe)!", 'neutral');
+
+            state.layout = getRandom(Object.keys(LAYOUTS));
+            const layoutCfg = LAYOUTS[state.layout];
+            state.type = getRandom(layoutCfg.types);
+
+            document.getElementById('layout-label').innerText = layoutCfg.name;
+            document.getElementById('intersection-label').innerText = TYPE_LABELS[state.type];
+
+            do {
+                generateCars();
+            } while (hasDeadlock(state.cars));
+
             render();
+            updateStatusUI();
+            resizeBoard();
         }
 
         function generateCars() {
+            const layoutCfg = LAYOUTS[state.layout];
             state.cars = [{
-                id: 'car-us', pos: 'S', dir: getRandom(DIRECTIONS), 
-                color: OUR_CAR_COLOR, isOurCar: true
+                id: 'car-us',
+                pos: 'S',
+                dir: getRandom(layoutCfg.dirs['S']),
+                color: OUR_CAR_COLOR,
+                isOurCar: true
             }];
 
-            let numOtherCars = Math.floor(Math.random() * 3) + 1; 
-            let availPos = [...POSITIONS].sort(() => 0.5 - Math.random());
+            let otherArms = layoutCfg.arms.filter(p => p !== 'S');
+            let numOtherCars = Math.floor(Math.random() * otherArms.length) + 1;
+            let availPos = [...otherArms].sort(() => 0.5 - Math.random());
             let availColor = [...CAR_COLORS].sort(() => 0.5 - Math.random());
 
             for (let i = 0; i < numOtherCars; i++) {
+                const pos = availPos[i];
                 state.cars.push({
-                    id: `car-${availPos[i]}`, pos: availPos[i], dir: getRandom(DIRECTIONS), 
-                    color: availColor[i], isOurCar: false
+                    id: `car-${pos}`,
+                    pos: pos,
+                    dir: getRandom(layoutCfg.dirs[pos]),
+                    color: availColor[i],
+                    isOurCar: false
                 });
             }
         }
 
         function getPriority(pos) {
-            if (state.type === 'EQUAL') { return 1; }
-            if (state.type === 'PRIORITY_NS') { return (pos === 'S' || pos === 'N') ? 2 : 0; }
-            if (state.type === 'PRIORITY_EW') { return (pos === 'E' || pos === 'W') ? 2 : 0; }
+            if (state.type === 'EQUAL') return 1;
+            if (state.type === 'PRIORITY_NS') return (pos === 'N' || pos === 'S') ? 2 : 0;
+            if (state.type === 'PRIORITY_EW' || state.type === 'STOP_EW') return (pos === 'E' || pos === 'W') ? 2 : 0;
+            if (state.type === 'PRIORITY_SE') return (pos === 'S' || pos === 'E') ? 2 : 0;
+            if (state.type === 'PRIORITY_SW') return (pos === 'S' || pos === 'W') ? 2 : 0;
+            if (state.type === 'PRIORITY_NE') return (pos === 'N' || pos === 'E') ? 2 : 0;
+            if (state.type === 'PRIORITY_NW') return (pos === 'N' || pos === 'W') ? 2 : 0;
+            return 1;
+        }
+
+        function isCurvedPriority() {
+            return ['PRIORITY_SE', 'PRIORITY_SW', 'PRIORITY_NE', 'PRIORITY_NW'].includes(state.type);
         }
 
         function checkConflict(A, B) {
             let relB = (POS_MAP[B.pos] - POS_MAP[A.pos] + 4) % 4;
-            if (relB === 1) {return checkConflict(B, A); }
-            if (relB === 2) { 
-                if (A.dir === 'S') { return B.dir === 'L'; }
-                if (A.dir === 'L') { return B.dir === 'S' || B.dir === 'R'; }
-                if (A.dir === 'R') { return B.dir === 'L'; }
+            if (relB === 1) return checkConflict(B, A);
+            if (relB === 2) {
+                if (A.dir === 'S') return B.dir === 'L';
+                if (A.dir === 'L') return B.dir === 'S' || B.dir === 'R';
+                if (A.dir === 'R') return B.dir === 'L';
             }
-            if (relB === 3) { 
-                if (A.dir === 'S') { return B.dir === 'S' || B.dir === 'L' || B.dir === 'R'; }
-                if (A.dir === 'L') { return B.dir === 'S' || B.dir === 'L'; }
-                if (A.dir === 'R') { return false; }
+            if (relB === 3) {
+                if (A.dir === 'S') return B.dir === 'S' || B.dir === 'L' || B.dir === 'R';
+                if (A.dir === 'L') return B.dir === 'S' || B.dir === 'L';
+                if (A.dir === 'R') return false;
             }
             return false;
         }
 
         function yieldsTo(A, B) {
-            if (!checkConflict(A, B)) { return false; }
+            if (!checkConflict(A, B)) return false;
 
             let prioA = getPriority(A.pos);
             let prioB = getPriority(B.pos);
-            
-            if (prioA < prioB) { return true; }
-            if (prioA > prioB) { return false; }
-            
+
+            if (prioA < prioB) return true;
+            if (prioA > prioB) return false;
+
             let relB = (POS_MAP[B.pos] - POS_MAP[A.pos] + 4) % 4;
-            if (relB === 3) { return true; }
-            if (relB === 1) { return false; }
-            if (relB === 2 && A.dir === 'L' && (B.dir === 'S' || B.dir === 'R')) { return true; }
+            if (relB === 3) return true;
+            if (relB === 1) return false;
+            if (relB === 2 && A.dir === 'L' && (B.dir === 'S' || B.dir === 'R')) return true;
             return false;
         }
 
         function getValidNextCars(remaining) {
             return remaining.filter(car => {
                 for (let other of remaining) {
-                    if (car.id !== other.id && yieldsTo(car, other)) { return false; }
+                    if (car.id !== other.id && yieldsTo(car, other)) return false;
                 }
                 return true;
             }).map(c => c.id);
@@ -350,86 +625,216 @@
             let rem = [...cars];
             while (rem.length > 0) {
                 let valid = getValidNextCars(rem);
-                if (valid.length === 0) { return true; }
+                if (valid.length === 0) return true;
                 rem = rem.filter(c => c.id !== valid[0]);
             }
             return false;
         }
 
-        function carClicked(id) {
-            if (state.gameOver || state.selectedOrder.includes(id)) { return; }
+        // Simultaneous counting: cars that don't yield to any cleared car share the same turn #
+        function computeTurnNumber(car) {
+            let maxYieldTurn = 0;
+            for (let other of state.cars) {
+                if (other.id !== car.id && state.turnByCarId[other.id] !== undefined) {
+                    if (yieldsTo(car, other)) {
+                        maxYieldTurn = Math.max(maxYieldTurn, state.turnByCarId[other.id]);
+                    }
+                }
+            }
+            return maxYieldTurn + 1;
+        }
 
-            let remaining = state.cars.filter(c => !state.selectedOrder.includes(c.id));
+        function carClicked(id) {
+            if (state.gameOver || state.turnByCarId[id] !== undefined) return;
+
+            let remaining = state.cars.filter(c => state.turnByCarId[c.id] === undefined);
             let validNext = getValidNextCars(remaining);
-            let msgEl = document.getElementById('message');
             let clickedCar = state.cars.find(c => c.id === id);
 
             if (validNext.includes(id)) {
-                if (clickedCar.isOurCar) {
-                    state.gameOver = true;
-                    document.getElementById(id).classList.add('selected');
-                    msgEl.innerText = "Correct! It is safe for you to go. You win!";
-                    msgEl.className = "success";
-                    return document.getElementById('next-btn').style.display = "inline-block";
-                }
+                let turnNum = computeTurnNumber(clickedCar);
+                state.turnByCarId[id] = turnNum;
+                state.maxTurn = Math.max(state.maxTurn, turnNum);
 
-                state.selectedOrder.push(id);
-                let turnNum = state.selectedOrder.length;
                 let carEl = document.getElementById(id);
                 carEl.classList.add('selected');
 
-                let rot = { 'N': 180, 'E': 90, 'W': -90 }[carEl.dataset.pos];
+                let rot = { 'N': 180, 'E': 90, 'W': -90, 'S': 0 }[carEl.dataset.pos];
                 carEl.innerHTML += `<div class="badge" style="transform: rotate(${rot}deg)">${turnNum}</div>`;
 
-                msgEl.innerText = "Good! Who goes next? (Click your car if it's your turn)";
-                msgEl.className = "";
+                let sameTurnCars = Object.values(state.turnByCarId).filter(t => t === turnNum).length;
+                updateStatusUI();
+
+                if (clickedCar.isOurCar) {
+                    state.gameOver = true;
+                    if (!state.failedOnce) state.streak += 1;
+                    updateStatusUI();
+
+                    if (sameTurnCars > 1) {
+                        setMessage(`Correct! You go simultaneously in Turn ${turnNum}. You win!`, 'success');
+                    } else {
+                        setMessage(`Correct! It is safe for you to go in Turn ${turnNum}. You win!`, 'success');
+                    }
+                    document.getElementById('next-btn').classList.remove('hidden');
+                    return;
+                }
+
+                if (sameTurnCars > 1) {
+                    setMessage(`Turn ${turnNum} (Simultaneous)! Who goes next?`, 'neutral');
+                } else {
+                    setMessage(`Turn ${turnNum} assigned. Who goes next? (Click your car if it's your turn)`, 'neutral');
+                }
             } else {
-                msgEl.innerText = "CRASH/VIOLATION! That car must yield. Try again.";
-                msgEl.className = "error";
                 state.gameOver = true;
-                setTimeout(resetCurrentScenario, 2000);
+                state.failedOnce = true;
+                state.streak = 0;
+                updateStatusUI();
+                setMessage("CRASH / VIOLATION! That car must yield. Resetting...", 'error');
+                state.resetTimer = setTimeout(resetCurrentScenario, 1800);
             }
         }
 
         function resetCurrentScenario() {
-            state.selectedOrder = [];
+            clearTimeout(state.resetTimer);
+            state.turnByCarId = {};
+            state.maxTurn = 0;
             state.gameOver = false;
+
+            document.getElementById('next-btn').classList.add('hidden');
             document.querySelectorAll('.car').forEach(c => {
                 c.classList.remove('selected');
                 let badge = c.querySelector('.badge');
-                if (badge) { badge.remove(); }
+                if (badge) badge.remove();
             });
-            let msgEl = document.getElementById('message');
-            msgEl.innerText = "Try again! Select the 1st car to go.";
-            msgEl.className = "";
+
+            updateStatusUI();
+            setMessage("Try again! Select a car for Turn 1.", 'neutral');
+        }
+
+        function updateStatusUI() {
+            let remainingCount = state.cars.filter(c => state.turnByCarId[c.id] === undefined).length;
+            document.getElementById('stat-turns').innerText = state.maxTurn;
+            document.getElementById('stat-remaining').innerText = remainingCount;
+            document.getElementById('stat-streak').innerText = state.streak;
+
+            const listEl = document.getElementById('turn-order-list');
+            const grouped = {};
+
+            state.cars.forEach(car => {
+                const t = state.turnByCarId[car.id];
+                if (t !== undefined) {
+                    if (!grouped[t]) grouped[t] = [];
+                    grouped[t].push(car);
+                }
+            });
+
+            const turnNums = Object.keys(grouped).map(Number).sort((a, b) => a - b);
+            if (turnNums.length === 0) {
+                listEl.innerHTML = `<p class="text-xs text-gray-400 dark:text-gray-500 italic m-auto">Click cars on the board to build the turn order...</p>`;
+                return;
+            }
+
+            listEl.innerHTML = turnNums.map(t => {
+                const carsInTurn = grouped[t];
+                const isSimultaneous = carsInTurn.length > 1;
+                const chips = carsInTurn.map(c => {
+                    const dotColor = c.isOurCar ? '#f1c40f' : c.color;
+                    return `
+                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-medium">
+                            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${dotColor}"></span>
+                            ${POS_NAMES[c.pos]} (${DIR_NAMES[c.dir]})
+                        </span>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="flex flex-wrap items-center gap-1.5 pb-2 border-b last:border-b-0 last:pb-0 border-gray-200 dark:border-gray-800">
+                        <span class="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-bold text-xs font-mono">
+                            #${t}
+                        </span>
+                        ${isSimultaneous ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[10px] font-bold uppercase tracking-wider">Simultaneous</span>` : ''}
+                        <div class="flex flex-wrap gap-1.5">${chips}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function buildPriorityPlateSVG(arms) {
+            const coords = {
+                N: 'M 12,12 L 12,3',
+                E: 'M 12,12 L 21,12',
+                S: 'M 12,12 L 12,21',
+                W: 'M 12,12 L 3,12'
+            };
+            const minorPaths = arms.filter(a => getPriority(a) === 0).map(a =>
+                `<path d="${coords[a]}" stroke="#9ca3af" stroke-width="1.8" stroke-linecap="round" />`
+            ).join('');
+            const majorPaths = arms.filter(a => getPriority(a) === 2).map(a =>
+                `<path d="${coords[a]}" stroke="#111827" stroke-width="4" stroke-linecap="round" />`
+            ).join('');
+
+            return `
+                <div class="sign-plate" title="Thick line = Priority Road">
+                    <svg viewBox="0 0 24 24" class="w-5 h-5">
+                        ${minorPaths}
+                        ${majorPaths}
+                    </svg>
+                </div>
+            `;
         }
 
         function render() {
+            const layoutCfg = LAYOUTS[state.layout];
             let container = document.getElementById('dynamic-elements');
             let pathContainer = document.getElementById('paths-container');
             container.innerHTML = '';
             pathContainer.innerHTML = '';
 
-            const renderSigns = () => {
-                if (state.type === 'EQUAL') { return; }
+            // Toggle center lines & grass block for 3-way T-junctions
+            document.getElementById('line-v-top').style.display = layoutCfg.closedArm === 'N' ? 'none' : 'block';
+            document.getElementById('line-h-left').style.display = layoutCfg.closedArm === 'W' ? 'none' : 'block';
+            document.getElementById('line-h-right').style.display = layoutCfg.closedArm === 'E' ? 'none' : 'block';
 
-                ['N', 'E', 'S', 'W'].forEach(pos => {
+            if (layoutCfg.closedArm) {
+                container.innerHTML += `<div class="grass-block close-${layoutCfg.closedArm}"></div>`;
+            }
+
+            // Render Signs & Road Markings on Open Arms
+            if (state.type !== 'EQUAL') {
+                const plateHtml = isCurvedPriority() ? buildPriorityPlateSVG(layoutCfg.arms) : '';
+
+                layoutCfg.arms.forEach(pos => {
                     let prio = getPriority(pos);
                     if (prio === 2) {
-                        container.innerHTML += `<div class="sign-container sign-pos-${pos}"><div class="sign-diamond"></div></div>`;
-                    } 
-                    else if (prio === 0) {
-                        container.innerHTML += `<div class="sign-container sign-pos-${pos}"><div class="sign-triangle"></div></div>`;
-                        if (pos === 'S') { container.innerHTML += `<div class="yield-line yield-line-h" style="top: 320px; left: 250px;"></div>`; }
-                        if (pos === 'N') { container.innerHTML += `<div class="yield-line yield-line-h" style="top: 174px; left: 180px;"></div>`; }
-                        if (pos === 'W') { container.innerHTML += `<div class="yield-line yield-line-v" style="left: 174px; top: 250px;"></div>`; }
-                        if (pos === 'E') { container.innerHTML += `<div class="yield-line yield-line-v" style="left: 320px; top: 180px;"></div>`; }
+                        container.innerHTML += `
+                            <div class="sign-container sign-pos-${pos}">
+                                <div class="sign-diamond"></div>
+                                ${plateHtml}
+                            </div>
+                        `;
+                    } else if (prio === 0) {
+                        const isStop = state.type === 'STOP_EW';
+                        const signHtml = isStop
+                            ? `<div class="sign-stop"><div class="sign-stop-inner">STOP</div></div>`
+                            : `<div class="sign-triangle"></div>`;
+
+                        container.innerHTML += `
+                            <div class="sign-container sign-pos-${pos}">
+                                ${signHtml}
+                                ${plateHtml}
+                            </div>
+                        `;
+
+                        const linePrefix = isStop ? 'stop-line' : 'yield-line';
+                        if (pos === 'S') container.innerHTML += `<div class="${linePrefix} ${linePrefix}-h" style="top: 320px; left: 250px;"></div>`;
+                        if (pos === 'N') container.innerHTML += `<div class="${linePrefix} ${linePrefix}-h" style="top: 174px; left: 180px;"></div>`;
+                        if (pos === 'W') container.innerHTML += `<div class="${linePrefix} ${linePrefix}-v" style="left: 174px; top: 250px;"></div>`;
+                        if (pos === 'E') container.innerHTML += `<div class="${linePrefix} ${linePrefix}-v" style="left: 320px; top: 180px;"></div>`;
                     }
                 });
-            };
- 
-            renderSigns();
+            }
 
+            // Render Cars & SVG Paths
             state.cars.forEach(car => {
                 let colorHexCode = car.isOurCar ? 'f1c40f' : car.color.replace('#', '');
                 let drawColor = car.isOurCar ? '#f1c40f' : car.color;
@@ -438,7 +843,11 @@
                 pathContainer.innerHTML += `<path d="${pathStr}" stroke="${drawColor}" stroke-width="${car.isOurCar ? 6 : 4}" fill="none" stroke-dasharray="8,8" marker-end="url(#arrow-${colorHexCode})" />`;
 
                 let extraClass = car.isOurCar ? 'our-car' : '';
-                container.innerHTML += `<div id="${car.id}" data-pos="${car.pos}" class="car pos-${car.pos} ${extraClass}" style="background-color: ${car.color};" onclick="carClicked('${car.id}')"></div>`;
+                container.innerHTML += `
+                    <div id="${car.id}" data-pos="${car.pos}" class="car pos-${car.pos} ${extraClass}" onclick="carClicked('${car.id}')">
+                        <div class="car-shape" style="background-color: ${car.color};"></div>
+                    </div>
+                `;
             });
         }
 
