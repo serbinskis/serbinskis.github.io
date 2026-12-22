@@ -2383,6 +2383,24 @@
             screenStream = micStream = audioCtx = sysGain = micGain = wakeLock = null;
             output = videoSource = audioSource = writableStream = null;
         }
+
+        window.addEventListener('beforeunload', (e) => {
+            if (appState === 'recording' || appState === 'paused' || appState === 'stopping') {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
+        window.addEventListener('pagehide', () => {
+            if (appState === 'recording' || appState === 'paused') {
+                // This won't work since it is async, and pagehide is sync
+                stopRecording();
+            } else if (appState !== 'stopping' && (fileHandle || pendingFileHandle)) {
+                deleteHandleSafe(fileHandle || pendingFileHandle);
+                fileHandle = null;
+                pendingFileHandle = null;
+            }
+        });
     </script>
 </body>
 </html>
