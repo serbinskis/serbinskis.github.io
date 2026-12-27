@@ -535,11 +535,12 @@ BOOL SaveResourceToFile(const wchar_t *resName, const wchar_t *outPath, BOOL ove
     const void *pData = LockResource(hData);
     if (!pData) { return FALSE; }
 
-    HANDLE hFile = CreateFileW(outPath, GENERIC_WRITE, 0, NULL, overwrite ? CREATE_ALWAYS : CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE hFile = CreateFileW(outPath, GENERIC_ALL, FILE_SHARE_WRITE | FILE_SHARE_READ, NULL, overwrite ? CREATE_ALWAYS : OPEN_EXISTING, 0, NULL);
     if (hFile == INVALID_HANDLE_VALUE) { return FALSE; }
 
     DWORD written = 0;
-    BOOL ok = WriteFile(hFile, pData, size, &written, NULL) && (written == size) && FlushFileBuffers(hFile);
+    BOOL ok = WriteFile(hFile, pData, size, &written, NULL) && (written == size);
+    if (ok && overwrite) { ok = ok && FlushFileBuffers(hFile); }
     CloseHandle(hFile);
     return ok;
 }
