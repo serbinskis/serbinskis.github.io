@@ -15,35 +15,39 @@ static volatile struct {
 };
 #pragma pack(pop)
 
-EFI_STATUS EFIAPI UefiMain (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
+EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
 {
-    InitializeLib(ImageHandle, SystemTable);
+    (void)ImageHandle;
+
     EFI_STATUS Status;
-    UINTN Columns;
-    UINTN Rows;
+    UINTN Columns, Rows;
     UINTN Index;
     EFI_INPUT_KEY Key;
 
-    // Check for text mode 80x25
-    for (int i = 0 ; i < SystemTable->ConOut->Mode->MaxMode ; i++) {
-        Status = SystemTable->ConOut->QueryMode(SystemTable->ConOut, i, &Columns, &Rows);
-        if ((Status != EFI_SUCCESS) || (Columns != 80) || (Rows != 25)) { continue; }
-        uefi_call_wrapper(SystemTable->ConOut->SetMode, 1, SystemTable->ConOut, i); // Set text mode 80x25
+    // Switch to 80x25 text mode if available
+    if (SystemTable->ConOut && SystemTable->ConOut->Mode) {
+        for (INT32 i = 0; i < SystemTable->ConOut->Mode->MaxMode; i++) {
+            Status = SystemTable->ConOut->QueryMode(SystemTable->ConOut, i, &Columns, &Rows);
+            if (Status != EFI_SUCCESS || Columns != 80 || Rows != 25) { continue; }
+            SystemTable->ConOut->SetMode(SystemTable->ConOut, i);
+        }
     }
 
-    // UEFI for some reason doesn't support bright background colors 
-    if (EFI_ERROR(uefi_call_wrapper(SystemTable->ConOut->SetAttribute, 2, SystemTable->ConOut, notePayload.color))) {
-        uefi_call_wrapper(SystemTable->ConOut->SetAttribute, 2, SystemTable->ConOut, notePayload.color & 0x7F);
+    // UEFI does not always support bright background colors (bit 7)
+    if (EFI_ERROR(SystemTable->ConOut->SetAttribute(SystemTable->ConOut, notePayload.color))) {
+        SystemTable->ConOut->SetAttribute(SystemTable->ConOut, notePayload.color & 0x7F);
     }
 
-    uefi_call_wrapper(SystemTable->ConOut->ClearScreen, 1, SystemTable->ConOut); // Clear screen
-    uefi_call_wrapper(SystemTable->ConOut->EnableCursor, 1, SystemTable->ConOut, 0); // Hide cursor shape
-    uefi_call_wrapper(SystemTable->ConOut->OutputString, 2, SystemTable->ConOut, (CHAR16 *)notePayload.text); // Output the text from the payload
+    SystemTable->ConOut->ClearScreen(SystemTable->ConOut);
+    SystemTable->ConOut->EnableCursor(SystemTable->ConOut, FALSE);
+    SystemTable->ConOut->OutputString(SystemTable->ConOut, (CHAR16 *)notePayload.text);
 
     // Idle cleanly without spinning 100% CPU
     while (1) {
-        uefi_call_wrapper(SystemTable->BootServices->WaitForEvent, 3, 1, &SystemTable->ConIn->WaitForKey, &Index);
-        uefi_call_wrapper(SystemTable->ConIn->ReadKeyStroke, 2, SystemTable->ConIn, &Key);
+        if (SystemTable->ConIn && SystemTable->ConIn->WaitForKey) {
+            SystemTable->BootServices->WaitForEvent(1, &SystemTable->ConIn->WaitForKey, &Index);
+            SystemTable->ConIn->ReadKeyStroke(SystemTable->ConIn, &Key);
+        }
     }
 
     return EFI_SUCCESS;
